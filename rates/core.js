@@ -176,6 +176,30 @@
   function loadFav(storage) { try { const f = JSON.parse(storage.getItem(LS_FAV) || '{}'); return f && typeof f === 'object' ? f : {}; } catch (e) { return {}; } }
   function saveFav(storage, f) { try { storage.setItem(LS_FAV, JSON.stringify(f)); return true; } catch (e) { return false; } }
 
+  /* 예금 나눠 맡기기: 예금자보호 한도(원금+이자 1억원) 안에서 금리 높은 금융사 순으로 배분.
+     금융사당 1곳, 가입 조건·한도 지킴, 10만원 단위. 최대 10곳 */
+  function splitPlan(products, o) {
+    if (o.kind !== 'deposit' || !(o.amount > 0)) return null;
+    const probe = pickOptions({ ...o, amount: Math.min(o.amount, PROTECT_LIMIT * 0.9), open: true });
+    const seen = new Set(), plan = [];
+    let left = o.amount;
+    const byRate = rankProducts(products, probe).sort((a, b) => b.rate - a.rate || b.res.net - a.res.net); // 한도와 무관하게 금리 높은 곳부터 채움
+    for (const x of byRate) {
+      if (left <= 0 || plan.length >= 10) break;
+      if (seen.has(x.p.co)) continue;
+      seen.add(x.p.co);
+      const gain = x.op.type === '복리' ? Math.pow(1 + x.rate / 1200, o.trm) - 1 : x.rate / 100 * o.trm / 12;
+      let cap = Math.floor(PROTECT_LIMIT / (1 + gain) / 1e5) * 1e5; // 원금+세전이자 ≤ 1억
+      if (x.p.maxLimit) cap = Math.min(cap, x.p.maxLimit);
+      const put = Math.min(left, cap);
+      if (put < 1e5) continue;
+      plan.push({ p: x.p, op: x.op, rate: x.rate, amount: put, res: afterTax('deposit', x.op.type, put, x.rate, o.trm, o.tax) });
+      left -= put;
+    }
+    if (plan.length < 2) return null;
+    return { plan, left, net: plan.reduce((a, y) => a + y.res.net, 0) };
+  }
+
   /* 화면 설정 → 순위 계산 옵션 */
   function toOptions(s, fav) {
     return {
@@ -188,7 +212,7 @@
 
   const api = {
     TERMS, GROUPS, DENY, PROTECT_LIMIT, DEFAULTS, grossInterest, afterTax, taxOf, overProtection, productKey, isOnline, restricted,
-    rankProducts, pickTop, bestByTerm, termMaxR1, realYield, myInterest, trendSeries, won, korWon, parseAmount, pct, ymd, addMonths, buildIcs,
+    rankProducts, pickTop, bestByTerm, termMaxR1, realYield, splitPlan, myInterest, trendSeries, won, korWon, parseAmount, pct, ymd, addMonths, buildIcs,
     shareText, loadSettings, saveSettings, loadFav, saveFav, toOptions, isStale
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RateCore = api;

@@ -108,6 +108,8 @@ input.field:focus,select.field:focus{border-color:var(--accent);box-shadow:0 0 0
 .hero .acts .pri{flex-basis:100%}
 .note{font-size:var(--t-sm);margin-top:var(--s-2);padding:var(--s-2) var(--s-3);border-radius:var(--r-md);background:var(--panel-2);border:1px solid var(--line)}
 .delta{font-size:var(--t-sm);font-weight:700;margin-top:4px}
+.note.split ul{list-style:none;margin:var(--s-2) 0 0;padding:0}
+.note.split li{display:flex;justify-content:space-between;gap:var(--s-2);padding:6px 0;border-bottom:1px solid var(--line)}
 .up{color:var(--good)} .down{color:var(--bad)}
 .sk{background:linear-gradient(90deg,var(--line),var(--panel-2),var(--line));background-size:200% 100%;animation:sh 1.2s infinite;border-radius:var(--r-lg);height:76px;margin-top:var(--s-2)}
 .sk.hero-sk{height:230px;margin-top:var(--s-3)}
@@ -316,10 +318,20 @@ function heroHtml(o) {
     <div class="meta">${maturity.getFullYear()}년 ${maturity.getMonth() + 1}월 ${maturity.getDate()}일 만기 · 받는 돈 ${C.won(x.res.payout)}원</div>
     <div class="tags">${tagsOf(x, o)}</div>
     ${saving ? `<div class="note">넣은 돈 <b>${C.korWon(x.res.principal)}</b> → 이자 <b>${C.won(x.res.net)}원</b>. 적금은 매달 넣은 돈에 남은 기간만큼만 이자가 붙어서, 넣은 돈 전체로 보면 실제 수익률은 <b>연 약 ${C.realYield(x.res, o.trm).toFixed(1)}%</b>예요.</div>` : ''}
-    ${C.overProtection(x.res) ? `<div class="note" style="color:var(--warn)">원금+이자가 예금자보호 한도(1억원)를 넘어요. 두 금융사에 나눠 맡기면 전액 보호돼요.</div>` : ''}
+    ${C.overProtection(x.res) ? splitHtml(o, x) : ''}
     ${pick.skipped ? `<div class="note">가입 조건이 있거나 한도를 넘는 상품 ${pick.skipped}개는 건너뛰었어요. <button class="btn ghost" data-act="show-all" style="min-height:32px;padding:0 4px">목록에서 보기</button></div>` : ''}
     <div class="acts">${goLinks(x.p, true)}<button class="btn" data-act="ics" data-k="${esc(C.productKey(x.p))}">${ICON_CAL}만기 알림</button><button class="btn ghost" data-act="open" data-k="${esc(C.productKey(x.p))}">자세히</button></div>
   </div>`;
+}
+
+/* 1억 초과 예금: 예금자보호 한도 안에서 나눠 맡기는 계획 */
+function splitHtml(o, x) {
+  const sp = C.splitPlan(data[st.kind], o);
+  if (!sp) return `<div class="note" style="color:var(--warn)">원금+이자가 예금자보호 한도(1억원)를 넘어요. 여러 금융사에 나눠 맡기면 전액 보호돼요.</div>`;
+  return `<div class="note split"><b>나눠 맡기면 전액 보호돼요</b> <span class="muted">(금융사별 원금+이자 1억원 이하)</span>
+    <ul>${sp.plan.map(y => `<li><span>${esc(y.p.co)} <span class="muted">연 ${C.pct(y.rate)}</span></span><b class="num">${C.korWon(y.amount)}</b></li>`).join('')}</ul>
+    <div class="kv" style="border:0;padding-bottom:0"><span>나눠 맡길 때 세후 이자 합계</span><span><b>${C.won(sp.net)}원</b>${sp.net !== x.res.net ? `<br><span class="${sp.net > x.res.net ? 'up' : 'muted'}">한 곳에 맡길 때보다 ${sp.net > x.res.net ? '+' : '−'}${C.won(Math.abs(sp.net - x.res.net))}원</span>` : ''}</span></div>
+    ${sp.left > 0 ? `<div style="color:var(--warn)">남는 ${C.korWon(sp.left)}은 조건에 맞는 금융사가 부족해 배분하지 못했어요.</div>` : ''}</div>`;
 }
 
 /* ---------- 기간 비교 ---------- */

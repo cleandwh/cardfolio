@@ -54,6 +54,16 @@ ok('추천은 목록 정렬·검색·찜과 무관', C.pickTop(Q, { ...base, sor
 ok('누구나 가입 필터는 이름 속 조건도 제외', C.rankProducts(Q, { ...base, open: true }).every(x => x.p.co !== 'K'));
 ok('찜 비교 기준: 그 기간 최고 기본금리', C.termMaxR1(P[0], 12) === 3 && C.termMaxR1(P[0], 24) === null);
 ok('적금 실제 수익률(넣은 돈 전체 대비)', Math.abs(C.realYield(C.afterTax('saving', '단리', 5e5, 4, 12, 0), 12) - 2.17) < 0.01);
+const S2 = [
+  { grp: '저축은행', co: 'S1', code: 's1', name: '예금1', deny: '1', joinWay: '인터넷', opts: [{ trm: 12, type: '단리', r1: 4, r2: 4 }] },
+  { grp: '저축은행', co: 'S1', code: 's1b', name: '예금1-2', deny: '1', joinWay: '인터넷', opts: [{ trm: 12, type: '단리', r1: 3.9, r2: 3.9 }] },
+  { grp: '은행', co: 'B2', code: 'b2', name: '예금2', deny: '1', joinWay: '인터넷', maxLimit: 3e7, opts: [{ trm: 12, type: '단리', r1: 3.5, r2: 3.5 }] },
+  { grp: '은행', co: 'B3', code: 'b3', name: '청년 예금', deny: '1', joinWay: '인터넷', opts: [{ trm: 12, type: '단리', r1: 6, r2: 6 }] },
+  { grp: '은행', co: 'B4', code: 'b4', name: '예금4', deny: '1', joinWay: '인터넷', opts: [{ trm: 12, type: '단리', r1: 3, r2: 3 }] }];
+const sp = C.splitPlan(S2, { ...base, amount: 15e7 });
+ok('나눠 맡기기: 금융사당 1곳·조건 상품 제외·한도 지킴·전액 배분', sp && sp.plan.map(y => y.p.co).join() === 'S1,B2,B4' && sp.left === 0 && sp.plan[1].amount === 3e7 && sp.plan.reduce((a, y) => a + y.amount, 0) === 15e7, sp && sp.plan.map(y => [y.p.co, y.amount]));
+ok('나눠 맡기기: 각 금융사 원금+이자 1억 이하, 10만원 단위', sp && sp.plan.every(y => y.res.principal + y.res.gross <= 1e8 && y.amount % 1e5 === 0));
+ok('나눠 맡기기: 1억 이하·적금은 해당 없음', C.splitPlan(S2, { ...base, amount: 5e7 }) === null && C.splitPlan(S2, { ...base, kind: 'saving', amount: 15e7 }) === null);
 const bt = C.bestByTerm(P, base);
 ok('기간별 1위: 6개월 C(9%), 24개월 없음', bt[0].top.p.co === 'C은행' && bt[2].top === null, bt.map(b => b.top && b.top.p.co));
 ok('내 금리 비교', C.myInterest(base, '2.5').net === 211500 && C.myInterest(base, '') === null);
