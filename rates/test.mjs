@@ -63,6 +63,19 @@ const S2 = [
 const sp = C.splitPlan(S2, { ...base, amount: 15e7 });
 ok('나눠 맡기기: 금융사당 1곳·조건 상품 제외·한도 지킴·전액 배분', sp && sp.plan.map(y => y.p.co).join() === 'S1,B2,B4' && sp.left === 0 && sp.plan[1].amount === 3e7 && sp.plan.reduce((a, y) => a + y.amount, 0) === 15e7, sp && sp.plan.map(y => [y.p.co, y.amount]));
 ok('나눠 맡기기: 각 금융사 원금+이자 1억 이하, 10만원 단위', sp && sp.plan.every(y => y.res.principal + y.res.gross <= 1e8 && y.amount % 1e5 === 0));
+ok('가입 조건 오탐 없음: 만 19세 이상·개인 및 개인사업자·법인 제외·외국인 포함·아이엠뱅크', ['만 19세 이상 실명의 개인', '실명의 개인 및 개인사업자', '개인 (법인 제외)', '내국인 및 외국인 거주자'].every(m => !C.restricted({ name: '정기예금', member: m, deny: '1' })) && !C.restricted({ name: '아이엠 정기예금', member: '', deny: '1' }) && !C.restricted({ name: '하이아이 예금', member: '', deny: '1' }));
+ok('가입 조건 판별: 만 65세 이상·개인사업자·청년·만 19~34세', C.restricted({ name: '예금', member: '만 65세 이상', deny: '1' }) && C.restricted({ name: '예금', member: '개인사업자', deny: '1' }) && C.restricted({ name: '청년도약 예금', deny: '1' }) && C.restricted({ name: '예금', member: '만 19세~34세', deny: '1' }) && C.restricted({ name: '아이 키움 적금', deny: '1' }));
+const S3 = [
+  { grp: '은행', co: 'X', code: 'x1', name: '특판', deny: '1', joinWay: '인터넷', maxLimit: 5e7, opts: [{ trm: 12, type: '단리', r1: 5, r2: 5 }] },
+  { grp: '은행', co: 'X', code: 'x2', name: '일반', deny: '1', joinWay: '인터넷', opts: [{ trm: 12, type: '단리', r1: 4, r2: 4 }] },
+  { grp: '은행', co: 'Y', code: 'y', name: '예금', deny: '1', joinWay: '인터넷', opts: [{ trm: 12, type: '단리', r1: 3, r2: 3 }] },
+  { grp: '은행', co: 'Z', code: 'z', name: '소액', deny: '1', joinWay: '인터넷', maxLimit: 5e4, opts: [{ trm: 12, type: '단리', r1: 6, r2: 6 }] },
+  { grp: '은행', co: 'Z', code: 'z2', name: '일반', deny: '1', joinWay: '인터넷', opts: [{ trm: 12, type: '단리', r1: 3.5, r2: 3.5 }] }];
+const sp3 = C.splitPlan(S3, { ...base, amount: 250012345 });
+const sumBy = co => sp3.plan.filter(y => y.p.co === co).reduce((a, y) => a + y.amount, 0);
+ok('나눠 맡기기: 한 금융사에서 한도 상품 + 다른 상품으로 보호 한도까지 채움', sp3 && sumBy('X') === 5e7 + 45.6e6 && sp3.plan.filter(y => y.p.co === 'X').length === 2, sp3 && sp3.plan.map(y => [y.p.co, y.p.code, y.amount]));
+ok('나눠 맡기기: 소액 한도 상품만 막혀도 그 금융사의 다른 상품 사용', sp3 && sumBy('Z') > 0);
+ok('나눠 맡기기: 10만원 단위·자투리 따로·금융사별 보호 한도 지킴', sp3 && sp3.plan.every(y => y.amount % 1e5 === 0) && sp3.dust === 12345 && sp3.left === 0 && ['X', 'Y', 'Z'].every(co => sp3.plan.filter(y => y.p.co === co).reduce((a, y) => a + y.res.principal + y.res.gross, 0) <= 1e8), sp3 && [sp3.dust, sp3.left]);
 ok('나눠 맡기기: 1억 이하·적금은 해당 없음', C.splitPlan(S2, { ...base, amount: 5e7 }) === null && C.splitPlan(S2, { ...base, kind: 'saving', amount: 15e7 }) === null);
 const bt = C.bestByTerm(P, base);
 ok('기간별 1위: 6개월 C(9%), 24개월 없음', bt[0].top.p.co === 'C은행' && bt[2].top === null, bt.map(b => b.top && b.top.p.co));

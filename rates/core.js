@@ -38,9 +38,18 @@
 
   /* ---------- 상품 선택·정렬 ---------- */
   const productKey = p => `${p.co}|${p.code}`;
-  /* 아무나 가입할 수 없는 상품: 공시상 제한(서민전용·일부제한) 또는 이름·가입대상에 나이·자격 조건이 있는 경우 */
-  const RESTRICT = /아이|자녀|어린이|청소년|청년|장병|군인|병사|시니어|어르신|연금수령|만\s?\d+\s?세|사업자|법인|다자녀|신혼|임산부|장애|국가유공|기초생활|소상공인|농어민|북한이탈|외국인/;
-  const restricted = p => (p.deny && p.deny !== '1') || RESTRICT.test(`${p.name} ${p.member || ''}`);
+  /* 아무나 가입할 수 없는 상품: 공시상 제한(서민전용·일부제한) 또는 이름·가입대상에 나이·자격 조건이 있는 경우.
+     "(법인 제외)", "만 19세 이상", "개인 및 개인사업자"처럼 오히려 일반인을 포함하는 문구는 조건으로 보지 않는다 */
+  const RESTRICT = /아이\s?(키움|사랑|적금|통장|미래|꿈|드림)|어린이|자녀|청소년|청년|장병|군인|병사|시니어|어르신|연금\s?수령|다자녀|신혼|임산부|장애|국가유공|기초생활|소상공인|농어민|북한이탈|만\s?\d+\s?세\s?(이하|미만|~|-|부터)|\d+\s?세\s?(이하|미만)|(사업자|법인|외국인)\s?(전용|만)/;
+  function restricted(p) {
+    if (p.deny && p.deny !== '1') return true;
+    const member = String(p.member || '').replace(/\([^)]*제외[^)]*\)/g, '');
+    const text = `${p.name} ${member}`;
+    if (RESTRICT.test(text)) return true;
+    if (/^\s*(개인)?(사업자|법인)/.test(member)) return true; // 가입대상이 사업자·법인으로 시작
+    const age = text.match(/(\d+)\s?세\s?이상/);
+    return !!(age && +age[1] >= 40); // "만 19세 이상"은 일반 성인, "만 65세 이상"은 조건
+  }
   const isOnline = p => /인터넷|스마트폰|모바일|비대면|전화/.test(p.joinWay || '');
   function passFilters(p, o) {
     if (!o.groups.includes(p.grp)) return false;
@@ -176,28 +185,35 @@
   function loadFav(storage) { try { const f = JSON.parse(storage.getItem(LS_FAV) || '{}'); return f && typeof f === 'object' ? f : {}; } catch (e) { return {}; } }
   function saveFav(storage, f) { try { storage.setItem(LS_FAV, JSON.stringify(f)); return true; } catch (e) { return false; } }
 
-  /* 예금 나눠 맡기기: 예금자보호 한도(원금+이자 1억원) 안에서 금리 높은 금융사 순으로 배분.
-     금융사당 1곳, 가입 조건·한도 지킴, 10만원 단위. 최대 10곳 */
+  /* 예금 나눠 맡기기: 예금자보호 한도(금융사별 원금+이자 1억원) 안에서 금리 높은 금융사부터 배분.
+     한 금융사 안에서는 금리 높은 상품부터 그 금융사의 남은 보호 한도만큼 채움(가입 한도·조건 지킴).
+     10만원 단위로 배분하고 10만원 미만 자투리(dust)는 따로 알림. 최대 10개 금융사 */
   function splitPlan(products, o) {
     if (o.kind !== 'deposit' || !(o.amount > 0)) return null;
     const probe = pickOptions({ ...o, amount: Math.min(o.amount, PROTECT_LIMIT * 0.9), open: true });
-    const seen = new Set(), plan = [];
-    let left = o.amount;
-    const byRate = rankProducts(products, probe).sort((a, b) => b.rate - a.rate || b.res.net - a.res.net); // 한도와 무관하게 금리 높은 곳부터 채움
-    for (const x of byRate) {
-      if (left <= 0 || plan.length >= 10) break;
-      if (seen.has(x.p.co)) continue;
-      seen.add(x.p.co);
-      const gain = x.op.type === '복리' ? Math.pow(1 + x.rate / 1200, o.trm) - 1 : x.rate / 100 * o.trm / 12;
-      let cap = Math.floor(PROTECT_LIMIT / (1 + gain) / 1e5) * 1e5; // 원금+세전이자 ≤ 1억
-      if (x.p.maxLimit) cap = Math.min(cap, x.p.maxLimit);
-      const put = Math.min(left, cap);
-      if (put < 1e5) continue;
-      plan.push({ p: x.p, op: x.op, rate: x.rate, amount: put, res: afterTax('deposit', x.op.type, put, x.rate, o.trm, o.tax) });
-      left -= put;
+    const byCo = new Map();
+    for (const x of rankProducts(products, probe)) { if (!byCo.has(x.p.co)) byCo.set(x.p.co, []); byCo.get(x.p.co).push(x); }
+    const cos = [...byCo.values()].map(list => list.sort((a, b) => b.rate - a.rate)).sort((a, b) => b[0].rate - a[0].rate);
+    const target = Math.floor(o.amount / 1e5) * 1e5, plan = [];
+    let left = target, used = 0;
+    for (const list of cos) {
+      if (left <= 0 || used >= 10) break;
+      let room = PROTECT_LIMIT, took = false; // 이 금융사의 남은 보호 한도(원금+세전이자)
+      for (const x of list) {
+        if (left <= 0) break;
+        const gain = x.op.type === '복리' ? Math.pow(1 + x.rate / 1200, o.trm) - 1 : x.rate / 100 * o.trm / 12;
+        let cap = Math.floor(room / (1 + gain) / 1e5) * 1e5;
+        if (x.p.maxLimit) cap = Math.min(cap, Math.floor(x.p.maxLimit / 1e5) * 1e5);
+        const put = Math.min(left, cap);
+        if (put < 1e5) continue;
+        const res = afterTax('deposit', x.op.type, put, x.rate, o.trm, o.tax);
+        plan.push({ p: x.p, op: x.op, rate: x.rate, amount: put, res });
+        left -= put; room -= res.principal + res.gross; took = true;
+      }
+      if (took) used++;
     }
-    if (plan.length < 2) return null;
-    return { plan, left, net: plan.reduce((a, y) => a + y.res.net, 0) };
+    if (used < 2) return null;
+    return { plan, left, dust: o.amount - target, net: plan.reduce((a, y) => a + y.res.net, 0), institutions: used };
   }
 
   /* 화면 설정 → 순위 계산 옵션 */
