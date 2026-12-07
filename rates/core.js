@@ -21,8 +21,15 @@
     if (type === '복리') { let s = 0; for (let k = 1; k <= n; k++) s += amount * (Math.pow(1 + r, k) - 1); return Math.round(s); }
     return Math.round(amount * r * n * (n + 1) / 2);
   }
+  /* 원천징수: 일반 15.4% = 소득세 14% + 지방소득세(소득세의 10%), 세금우대 9.5% = 소득세 9% + 농특세 0.5%. 각각 10원 미만 버림 */
+  const cut10 = v => Math.floor(v / 10) * 10;
+  function taxOf(gross, taxRate) {
+    if (taxRate === 0.154) { const t = cut10(gross * 0.14); return t + cut10(t * 0.1); }
+    if (taxRate === 0.095) return cut10(gross * 0.09) + cut10(gross * 0.005);
+    return cut10(gross * taxRate);
+  }
   function afterTax(kind, type, amount, rate, n, taxRate) {
-    const gross = grossInterest(kind, type, amount, rate, n), tax = Math.floor(gross * taxRate);
+    const gross = grossInterest(kind, type, amount, rate, n), tax = taxOf(gross, taxRate);
     const principal = kind === 'deposit' ? amount : amount * n;
     return { gross, tax, net: gross - tax, payout: principal + gross - tax, principal };
   }
@@ -31,10 +38,13 @@
 
   /* ---------- 상품 선택·정렬 ---------- */
   const productKey = p => `${p.co}|${p.code}`;
+  /* 아무나 가입할 수 없는 상품: 공시상 제한(서민전용·일부제한) 또는 이름·가입대상에 나이·자격 조건이 있는 경우 */
+  const RESTRICT = /아이|자녀|어린이|청소년|청년|장병|군인|병사|시니어|어르신|연금수령|만\s?\d+\s?세|사업자|법인|다자녀|신혼|임산부|장애|국가유공|기초생활|소상공인|농어민|북한이탈|외국인/;
+  const restricted = p => (p.deny && p.deny !== '1') || RESTRICT.test(`${p.name} ${p.member || ''}`);
   const isOnline = p => /인터넷|스마트폰|모바일|비대면|전화/.test(p.joinWay || '');
   function passFilters(p, o) {
     if (!o.groups.includes(p.grp)) return false;
-    if (o.open && p.deny !== '1') return false;
+    if (o.open && restricted(p)) return false;
     if (o.online && !isOnline(p)) return false;
     if (o.fav && !o.fav[productKey(p)]) return false;
     const q = (o.q || '').trim().toLowerCase();
@@ -42,6 +52,7 @@
   }
   /* 상품 하나에서 해당 기간 옵션 중 세후 이자가 가장 큰 것 */
   function bestOption(p, o) {
+    const capped = !!(p.maxLimit && o.amount > p.maxLimit), amount = capped ? p.maxLimit : o.amount; // 가입 한도까지만 이자 계산
     let best = null, maxR1 = null, maxR2 = null;
     for (const op of p.opts) {
       if (op.trm !== o.trm) continue;
@@ -50,8 +61,8 @@
       if (top != null && (maxR2 == null || top > maxR2)) maxR2 = top;
       const rate = o.rateKey === 'r2' ? (op.r2 ?? op.r1) : op.r1;
       if (rate == null) continue;
-      const res = afterTax(o.kind, op.type, o.amount, rate, o.trm, o.tax);
-      if (!best || res.net > best.res.net) best = { op, rate, res };
+      const res = afterTax(o.kind, op.type, amount, rate, o.trm, o.tax);
+      if (!best || res.net > best.res.net) best = { op, rate, res, capped };
     }
     if (best) { best.maxR1 = maxR1; best.maxR2 = maxR2; } // 정렬용: 이 기간 옵션 중 가장 높은 기본·최고 금리
     return best;
@@ -70,10 +81,22 @@
     }
     return out.sort(SORTS[o.sort] || SORTS.net);
   }
-  /* 기간별 1위 (기간 비교 차트용) */
-  function bestByTerm(products, o) {
-    return TERMS.map(trm => { const r = rankProducts(products, { ...o, trm })[0]; return { trm, top: r || null }; });
+  /* 추천(1위) 계산용 옵션: 목록 정렬·검색·찜과 무관하게 항상 세후 이자순 */
+  const pickOptions = o => ({ ...o, sort: 'net', q: '', fav: null });
+  /* 추천 1위: 누구나 가입 가능하고 한도 안에 드는 상품 중 세후 이자 최고. 없으면 전체 1위 */
+  function pickTop(products, o) {
+    const all = rankProducts(products, pickOptions(o));
+    const ok = all.filter(x => !restricted(x.p) && !x.capped);
+    return { top: ok[0] || all[0] || null, skipped: all.length && ok.length ? all.indexOf(ok[0]) : 0, total: all.length };
   }
+  /* 기간별 추천 1위 (기간 비교용) */
+  function bestByTerm(products, o) {
+    return TERMS.map(trm => ({ trm, top: pickTop(products, { ...o, trm }).top }));
+  }
+  /* 상품의 그 기간 최고 기본금리 (찜 변동 비교용: 설정이 바뀌어도 같은 기준) */
+  function termMaxR1(p, trm) { let m = null; for (const op of p.opts) if (op.trm === trm && op.r1 != null && (m == null || op.r1 > m)) m = op.r1; return m; }
+  /* 적금: 넣은 돈 전체 대비 실제 연수익률 (세후) */
+  const realYield = (res, n) => res.principal > 0 ? res.net / res.principal / (n / 12) * 100 : 0;
   /* 내가 지금 받는 금리로 같은 조건일 때 세후 이자 (비교 기준) */
   function myInterest(o, myRate) {
     const r = parseFloat(myRate);
@@ -97,7 +120,7 @@
     if (rest) parts.push(rest.toLocaleString('ko-KR'));
     return parts.join(' ') + '원';
   }
-  const parseAmount = v => { const n = Math.round(parseFloat(String(v ?? '').replace(/[^\d.]/g, ''))); return isFinite(n) ? n : 0; };
+  const parseAmount = v => { const d = String(v ?? '').replace(/\D/g, ''); return d ? Math.min(+d, 1e12) : 0; }; // 원 단위 정수만
   const pct = v => (v == null ? '-' : (+v).toFixed(2).replace(/\.?0+$/, '') + '%');
   const pad = n => String(n).padStart(2, '0');
   const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -115,7 +138,14 @@
       `UID:rates-${d}-${Math.abs(hash(title))}@cardfolio`, `DTSTAMP:${st}`, `DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${next}`,
       `SUMMARY:${escTxt(title)}`, `DESCRIPTION:${escTxt(note)}`,
       'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escTxt(title)}`, 'TRIGGER:-P7D', 'END:VALARM',
-      'END:VEVENT', 'END:VCALENDAR'].join('\r\n') + '\r\n';
+      'END:VEVENT', 'END:VCALENDAR'].map(foldLine).join('\r\n') + '\r\n';
+  }
+  /* RFC 5545: 한 줄 75바이트 넘으면 줄바꿈+공백으로 접기 (한글이 잘리지 않게 글자 단위) */
+  function foldLine(line) {
+    const enc = c => (c.codePointAt(0) < 0x80 ? 1 : c.codePointAt(0) < 0x800 ? 2 : c.codePointAt(0) < 0x10000 ? 3 : 4);
+    let out = '', len = 0;
+    for (const ch of line) { const b = enc(ch); if (len + b > 75) { out += '\r\n '; len = 1; } out += ch; len += b; }
+    return out;
   }
   function hash(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h; }
 
@@ -157,8 +187,8 @@
   function isStale(updatedAt, now = Date.now()) { return (now - new Date(updatedAt)) / 86400000 > 3; }
 
   const api = {
-    TERMS, GROUPS, DENY, PROTECT_LIMIT, DEFAULTS, grossInterest, afterTax, overProtection, productKey, isOnline,
-    rankProducts, bestByTerm, myInterest, trendSeries, won, korWon, parseAmount, pct, ymd, addMonths, buildIcs,
+    TERMS, GROUPS, DENY, PROTECT_LIMIT, DEFAULTS, grossInterest, afterTax, taxOf, overProtection, productKey, isOnline, restricted,
+    rankProducts, pickTop, bestByTerm, termMaxR1, realYield, myInterest, trendSeries, won, korWon, parseAmount, pct, ymd, addMonths, buildIcs,
     shareText, loadSettings, saveSettings, loadFav, saveFav, toOptions, isStale
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RateCore = api;

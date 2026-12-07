@@ -31,4 +31,10 @@ jobs:
           git add rates/data.json rates/history.json
           git diff --cached --quiet && exit 0
           git commit -m "rates: 금리 데이터 갱신 $(TZ=Asia/Seoul date +%F)"
-          git push
+          # 실행 중 다른 커밋이 들어와도 오늘 데이터가 이기도록 rebase 후 최대 3번 재시도
+          for i in 1 2 3; do
+            git push && exit 0
+            git pull --rebase -X theirs origin "${GITHUB_REF_NAME}" || { git rebase --abort; exit 1; }
+            sleep $((i * 5))
+          done
+          exit 1
