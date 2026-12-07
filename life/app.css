@@ -144,6 +144,7 @@ button.row:active,.row.tap:active{background:var(--surface-2)}
 
 /* 버튼 */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:0 18px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:var(--surface);color:var(--text);font-size:var(--fs-md);font-weight:650;white-space:nowrap;transition:transform var(--t-fast),background var(--t-fast),opacity var(--t-fast)}
+a.btn{text-decoration:none}
 .btn:active{transform:scale(.98)}
 .btn.pri{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
 .btn.tonal{background:var(--brand-soft);border-color:transparent;color:var(--brand)}
