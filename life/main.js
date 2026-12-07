@@ -356,7 +356,7 @@ window.addEventListener('appinstalled', () => { installEvt = null; if (ui.tab ==
   if (META.lock && canCrypto()) { afterUnlock = pending; showLock(); } else if (pending) pending();
 
   // 다른 탭에서 바뀐 내용 반영 (작성 중인 폼이 있으면 건드리지 않는다)
-  if (bc) bc.onmessage = async () => { if (!idb || sheets.some(s => s.dirty)) return; try { await readAll(); } catch (e) { return; } if (META.theme) applyTheme(META.theme); render(); refreshSheet(); };
+  if (bc) bc.onmessage = async () => { if (!idb || sheets.some(s => s.dirty)) return; try { await readAll(); } catch (e) { return; } if (META.theme) applyTheme(META.theme); render(); if (!(scrimEl && $('#f', scrimEl))) refreshSheet(); }; // 열려 있는 입력 폼은 다시 그리지 않는다
 
   // 오프라인 사용 준비 (서비스 워커)
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

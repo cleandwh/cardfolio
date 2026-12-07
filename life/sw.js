@@ -9,7 +9,7 @@
    ============================================================ */
 const PREFIX = 'life-';
 const INDEX = new URL('index.html', self.registration.scope).href;
-const EXTRA = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png']; // index.html에서 못 찾아도 꼭 저장할 파일
+const EXTRA = ['widget.html', 'widget.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png']; // index.html에서 못 찾아도 꼭 저장할 파일
 let current = null, checking = null;
 
 const newest = async () => current || (current = (await caches.keys()).filter(k => k.startsWith(PREFIX)).sort((a, b) => +b.slice(PREFIX.length) - +a.slice(PREFIX.length))[0] || null);
@@ -28,6 +28,13 @@ async function fetchBundle() {
   const files = await Promise.all([...urls].map(async u => { const r = await fetch(u, { cache: 'no-cache' }); if (!r.ok) throw new Error(u + ' ' + r.status); return [u, r]; }));
   return [...files, [INDEX, res]];
 }
+// 저장할 응답: 브라우저가 메모리에 든 이전 파일을 재사용하지 않고 매번 서비스 워커에 다시 묻도록 no-cache를 붙인다.
+// (이게 없으면 업데이트 직후 새로고침에서 새 index.html과 이전 스크립트가 섞일 수 있다)
+async function stored(r) {
+  const h = new Headers({ 'Cache-Control': 'no-cache' }), ct = r.headers.get('Content-Type');
+  if (ct) h.set('Content-Type', ct);
+  return new Response(await r.clone().blob(), { status: 200, headers: h });
+}
 async function changed(cacheName, bundle) {
   if (!cacheName) return true;
   const cache = await caches.open(cacheName);
@@ -42,7 +49,7 @@ async function update() {
   const bundle = await fetchBundle(), cur = await newest();
   if (!await changed(cur, bundle)) return false;
   const name = PREFIX + Date.now(), cache = await caches.open(name);
-  try { await Promise.all(bundle.map(([u, r]) => cache.put(u, r.clone()))); }
+  try { await Promise.all(bundle.map(async ([u, r]) => cache.put(u, await stored(r)))); }
   catch (e) { await caches.delete(name); throw e; }
   current = name;
   for (const k of await caches.keys()) if (k.startsWith(PREFIX) && k !== name && k !== cur) await caches.delete(k); // 직전 묶음 하나는 열려 있는 화면을 위해 남긴다
@@ -67,7 +74,7 @@ self.addEventListener('fetch', e => {
   const nav = req.mode === 'navigate';
   e.respondWith((async () => {
     const name = await newest(), cache = name && await caches.open(name);
-    const hit = cache && await cache.match(nav ? INDEX : req, { ignoreSearch: true });
+    const hit = cache && await cache.match(nav && !/\/widget\.html$/.test(url.pathname) ? INDEX : req, { ignoreSearch: true });
     if (hit) return hit;
     try { return await fetch(req); }
     catch (err) { return new Response('오프라인이에요. 인터넷에 연결한 뒤 한 번 열어 주세요.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }); }
