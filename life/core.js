@@ -90,25 +90,36 @@
 
   /* ---------- 검색 ---------- */
   const norm = s => String(s ?? '').normalize('NFC').toLowerCase();
+  // 초성 검색: 'ㄱㅊㅅ' → '김철수'
+  const CHO = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+  const chosung = s => [...String(s ?? '')].map(ch => { const c = ch.charCodeAt(0) - 0xAC00; return c >= 0 && c <= 11171 ? CHO[Math.floor(c / 588)] : ch; }).join('');
+  const isChosung = s => /^[ㄱ-ㅎ]+$/.test(s);
+  // 이름·품명 매칭 (부분 일치 + 초성). 공백은 무시.
+  function matchText(text, q) {
+    const t = norm(text).replace(/\s+/g, ''), k = norm(q).replace(/\s+/g, '');
+    if (!k) return true;
+    return t.includes(k) || (isChosung(k) && chosung(t).includes(k));
+  }
+  const itemPhotos = i => Array.isArray(i.photos) ? i.photos.filter(Boolean) : i.photo ? [i.photo] : [];
 
   // 모든 기록을 한 줄씩 검색 가능한 형태로 펼친다.
   function flatten(db) {
     const out = [];
     for (const e of db.events) {
       const pn = personName(db, e.personId);
-      out.push({ type: 'event', id: e.id, date: e.date, personId: e.personId, amount: num(e.amount),
+      out.push({ type: 'event', id: e.id, date: e.date, personId: e.personId, amount: num(e.amount), ts: e.updatedAt || '', direction: e.direction,
         title: `${pn || '(이름 없음)'} · ${e.kind || '경조사'}`,
         sub: `${DIR[e.direction] || '보냄'} ${won(e.amount)}원${e.method ? ' · ' + e.method : ''}${e.relation ? ' · ' + e.relation : ''}`,
         text: norm([pn, e.relation, e.kind, DIR[e.direction], e.direction === 'received' ? '받은 받음' : '보낸 보냄', e.method, e.amount, e.memo, e.date, '경조사'].join(' ')) });
     }
     for (const i of db.items) {
-      out.push({ type: 'item', id: i.id, date: i.date, amount: num(i.price),
+      out.push({ type: 'item', id: i.id, date: i.date, amount: num(i.price), ts: i.updatedAt || '',
         title: i.name || '(품명 없음)',
         sub: `${won(i.price)}원${i.store ? ' · ' + i.store : ''}${i.warrantyEnd ? ' · 보증 ~' + i.warrantyEnd : ''}`,
         text: norm([i.name, i.category, i.store, i.cardName, i.asContact, i.memo, i.price, i.date, i.warrantyEnd, '구매 물품'].join(' ')) });
     }
     for (const c of db.cards) {
-      out.push({ type: 'card', id: c.id, date: '', amount: num(c.fee),
+      out.push({ type: 'card', id: c.id, date: '', amount: num(c.fee), ts: c.updatedAt || '',
         title: c.name || '(카드명 없음)',
         sub: `${c.fee ? '연회비 ' + won(c.fee) + '원' : '연회비 없음'}${c.renewMonth ? ' · 갱신 ' + c.renewMonth + '월' : ''}`,
         text: norm([c.name, c.fee, c.renewMonth ? c.renewMonth + '월' : '', c.memo, '카드 연회비'].join(' ')) });
@@ -116,13 +127,13 @@
     for (const m of db.memos) {
       const pn = personName(db, m.personId);
       const tags = (m.tags || []).map(t => '#' + t).join(' ');
-      out.push({ type: 'memo', id: m.id, date: m.date, personId: m.personId || '', amount: 0,
+      out.push({ type: 'memo', id: m.id, date: m.date, personId: m.personId || '', amount: 0, ts: m.updatedAt || '',
         title: m.title || (m.body || '').split('\n')[0].slice(0, 30) || '(제목 없음)',
         sub: (m.body || '').replace(/\s+/g, ' ').slice(0, 60) + (tags ? ' ' + tags : ''),
         text: norm([m.title, m.body, tags, pn, m.date, '메모 생각'].join(' ')) });
     }
     for (const p of db.people) {
-      out.push({ type: 'person', id: p.id, date: '', personId: p.id, amount: 0,
+      out.push({ type: 'person', id: p.id, date: '', personId: p.id, amount: 0, ts: p.updatedAt || '',
         title: p.name || '(이름 없음)',
         sub: [p.relation, p.birthday ? '생일 ' + p.birthday.slice(5) : ''].filter(Boolean).join(' · '),
         text: norm([p.name, p.relation, p.birthday, p.memo, '사람'].join(' ')) });
@@ -140,8 +151,8 @@
       if (types && !types.includes(r.type)) continue;
       if (o.from || o.to) { if (!r.date) continue; if (o.from && r.date < o.from) continue; if (o.to && r.date > o.to) continue; }
       if (o.personIds && !o.personIds.includes(r.personId)) continue;
-      let hit = 0;
-      for (const t of toks) if (r.text.includes(t)) hit++;
+      let hit = 0, cho;
+      for (const t of toks) if (r.text.includes(t) || (isChosung(t) && t.length >= 2 && (cho = cho || chosung(norm(r.title))).includes(t))) hit++;
       if (toks.length && (o.any ? hit === 0 : hit < toks.length)) continue;
       let score = hit * 10;
       for (const t of toks) if (norm(r.title).includes(t)) score += 5;
@@ -236,6 +247,116 @@
     return L.join('\n');
   }
 
-  const api = { fmtDate, utc, dayDiff, addDays, won, num, REL, KINDS, DIR, WAYS, sumEvents, personTotals, itemSpend, alerts, flatten, searchRecords, parseQuestion, buildContext, contextToText };
+  /* ---------- 표시용 도우미 ---------- */
+  // 금액 읽기: 1250000 → '125만원', 120000000 → '1억 2,000만원'
+  function amountWords(v) {
+    let n = Math.round(num(v)); if (!n) return '';
+    const neg = n < 0; n = Math.abs(n);
+    const eok = Math.floor(n / 1e8), man = Math.floor(n % 1e8 / 1e4), rest = n % 1e4, p = [];
+    if (eok) p.push(won(eok) + '억'); if (man) p.push(won(man) + '만'); if (rest) p.push(won(rest));
+    return (neg ? '-' : '') + p.join(' ') + '원';
+  }
+  // 짧은 금액: 축약 표기(통계·차트용). 150000 → '15만', 1234567 → '123만'
+  function amountShort(v) {
+    const n = Math.round(num(v)), a = Math.abs(n);
+    if (a >= 1e8) return (n / 1e8).toFixed(a % 1e8 ? 1 : 0).replace(/\.0$/, '') + '억';
+    if (a >= 1e4) return Math.round(n / 1e4).toLocaleString('ko-KR') + '만';
+    return n.toLocaleString('ko-KR');
+  }
+
+  /* ---------- 통계 ---------- */
+  // 경조사 통계: 관계별·행사별·월별(연도 지정 시)·사람별 상위
+  function eventStats(db, o = {}) {
+    const evs = db.events.filter(e => (!o.from || e.date >= o.from) && (!o.to || e.date <= o.to) && (!o.today || e.date <= o.today));
+    const group = keyOf => {
+      const m = new Map();
+      for (const e of evs) {
+        const k = keyOf(e) || '미지정', x = m.get(k) || { key: k, sent: 0, received: 0, count: 0 };
+        if (e.direction === 'received') x.received += num(e.amount); else x.sent += num(e.amount);
+        x.count++; m.set(k, x);
+      }
+      return [...m.values()].sort((a, b) => (b.sent + b.received) - (a.sent + a.received));
+    };
+    const byMonth = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, sent: 0, received: 0, count: 0 }));
+    if (o.year) for (const e of evs) if (e.date.slice(0, 4) === String(o.year)) { const x = byMonth[+e.date.slice(5, 7) - 1]; if (e.direction === 'received') x.received += num(e.amount); else x.sent += num(e.amount); x.count++; }
+    const people = group(e => e.personId).map(x => ({ ...x, personId: x.key, name: personName(db, x.key) || '(삭제된 사람)' }));
+    return { total: sumEvents(evs), byRelation: group(e => e.relation), byKind: group(e => e.kind), byMonth, topPeople: people };
+  }
+
+  // 한 사람과의 주고받은 내역 요약 — "이번엔 얼마 해야 하지?"의 근거
+  function personInsight(db, personId, today) {
+    const evs = db.events.filter(e => e.personId === personId && (!today || e.date <= today)).sort((a, b) => b.date.localeCompare(a.date));
+    const upcoming = db.events.filter(e => e.personId === personId && today && e.date > today).sort((a, b) => a.date.localeCompare(b.date));
+    return { totals: sumEvents(evs), lastSent: evs.find(e => e.direction !== 'received') || null, lastReceived: evs.find(e => e.direction === 'received') || null, last: evs[0] || null, upcoming, count: evs.length };
+  }
+
+  // 최근에 추가·수정한 기록
+  function recentActivity(db, n = 5) {
+    return flatten(db).filter(r => r.ts).sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, n);
+  }
+
+  /* ---------- 빠른 답 (LLM 없이, 규칙으로 만든 문장) ---------- */
+  // buildContext 결과로 한두 줄 답을 만든다. 서버 폰이 꺼져 있을 때의 대체 답변이기도 하다(설계서 3.3-4).
+  // 답할 근거가 없으면 null.
+  function quickAnswer(ctx) {
+    const f = ctx.filters, t = ctx.totals, per = f.period ? f.period.label + ' ' : '', kind = f.kinds.length === 1 ? f.kinds[0] + ' ' : '';
+    const lines = [];
+    const evLine = x => [x.countSent ? `보낸 ${won(x.sent)}원(${x.countSent}건)` : '', x.countReceived ? `받은 ${won(x.received)}원(${x.countReceived}건)` : ''].filter(Boolean).join(' · ');
+    if (f.people.length) {
+      for (const p of t.perPerson) lines.push(p.count ? `${per}${p.name} 님 ${kind}경조사: ${evLine(p)}` : `${per}${p.name} 님과의 ${kind}경조사 기록이 없어요.`);
+      return { title: '기록으로 계산한 답', lines };
+    }
+    const wantItem = f.types.includes('item'), wantEvent = f.types.includes('event') || f.kinds.length;
+    if (wantItem || (!wantEvent && f.keywords.length && t.items.count && ctx.records.some(r => r.type === 'item'))) {
+      const what = f.keywords.length ? `'${f.keywords.join(' ')}' ` : '';
+      lines.push(t.items.count ? `${per}${what}물품 지출: ${won(t.items.total)}원 (${t.items.count}건)` : `${per}${what}물품 기록이 없어요.`);
+    }
+    if (wantEvent || (!lines.length && f.period)) lines.push(t.events.count ? `${per}${kind}경조사: ${evLine(t.events)}` : `${per}${kind}경조사 기록이 없어요.`);
+    if (!lines.length) return null;
+    return { title: '기록으로 계산한 답', lines };
+  }
+
+  /* ---------- 백업 병합 · 내보내기 ---------- */
+  const STORES = ['people', 'events', 'items', 'cards', 'memos'];
+  // 가져온 백업을 현재 데이터에 합친다. 같은 id는 최근 수정본이 이기고, 이름이 같은 사람은 하나로 본다.
+  function mergeData(cur, inc) {
+    const out = {}, stat = { added: 0, updated: 0, same: 0 };
+    const remap = new Map();
+    const byName = new Map(cur.people.map(p => [norm(p.name).replace(/\s+/g, ''), p]));
+    const curIds = new Set(cur.people.map(p => p.id));
+    for (const p of inc.people || []) {
+      const twin = byName.get(norm(p.name).replace(/\s+/g, ''));
+      if (twin && twin.id !== p.id && !curIds.has(p.id)) remap.set(p.id, twin.id);
+    }
+    for (const s of STORES) {
+      const m = new Map((cur[s] || []).map(r => [r.id, r]));
+      for (let r of inc[s] || []) {
+        if (!r || !r.id) continue;
+        if (s === 'people' && remap.has(r.id)) { stat.same++; continue; }
+        if (r.personId && remap.has(r.personId)) r = { ...r, personId: remap.get(r.personId) };
+        const old = m.get(r.id);
+        if (!old) { m.set(r.id, r); stat.added++; }
+        else if ((r.updatedAt || '') > (old.updatedAt || '')) { m.set(r.id, r); stat.updated++; }
+        else stat.same++;
+      }
+      out[s] = [...m.values()];
+    }
+    return { data: out, ...stat };
+  }
+  // 엑셀에서 바로 열리는 CSV (맨 앞 BOM은 호출 쪽에서 붙인다)
+  const csvCell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const toCSV = rows => rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+  function eventsCSV(db) {
+    const rows = [['날짜', '사람', '관계', '행사', '방향', '금액', '방식', '메모']];
+    [...db.events].sort((a, b) => a.date.localeCompare(b.date)).forEach(e => rows.push([e.date, personName(db, e.personId), e.relation, e.kind, DIR[e.direction] || '보냄', num(e.amount), e.method, e.memo]));
+    return toCSV(rows);
+  }
+  function itemsCSV(db) {
+    const rows = [['구매일', '품명', '카테고리', '가격', '구매처', '결제카드', '보증 만료일', 'A/S 연락처', '메모']];
+    [...db.items].sort((a, b) => a.date.localeCompare(b.date)).forEach(i => rows.push([i.date, i.name, i.category, num(i.price), i.store, i.cardName, i.warrantyEnd, i.asContact, i.memo]));
+    return toCSV(rows);
+  }
+
+  const api = { fmtDate, utc, dayDiff, addDays, won, num, norm, REL, KINDS, DIR, WAYS, STORES, chosung, matchText, itemPhotos, amountWords, amountShort, sumEvents, personTotals, itemSpend, eventStats, personInsight, recentActivity, alerts, flatten, searchRecords, parseQuestion, buildContext, contextToText, quickAnswer, mergeData, toCSV, eventsCSV, itemsCSV };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LifeCore = api;
 })(typeof self !== 'undefined' ? self : this);

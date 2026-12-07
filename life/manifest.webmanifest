@@ -4,15 +4,24 @@
   "short_name": "라이프",
   "description": "경조사·구매 물품·카드·메모를 내 폰에만 기록하는 개인 비서",
   "lang": "ko",
+  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f5f6f4",
-  "theme_color": "#2e6b5a",
+  "background_color": "#f3f5f2",
+  "theme_color": "#1f6f5c",
+  "categories": ["productivity", "lifestyle", "finance"],
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
-  ]
+  ],
+  "shortcuts": [
+    { "name": "경조사 추가", "short_name": "경조사", "url": "./?add=event", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "물품 추가", "short_name": "물품", "url": "./?add=item", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "메모 추가", "short_name": "메모", "url": "./?add=memo", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "검색", "short_name": "검색", "url": "./?tab=search", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ],
+  "share_target": { "action": "./", "method": "GET", "params": { "title": "title", "text": "text", "url": "url" } }
 }
