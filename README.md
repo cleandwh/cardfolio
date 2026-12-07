@@ -14,6 +14,6 @@
 
 재무 대시보드: https://cleandwh.github.io/cardfolio/finance/
 
-라이프 기록(경조사·구매 물품·카드·메모): https://cleandwh.github.io/cardfolio/life/
+라이프 기록(경조사·구매 물품·카드·메모): https://cleandwh.github.io/cardfolio/life/ · 위젯: https://cleandwh.github.io/cardfolio/life/widget.html (구성·검증: `life/DESIGN.md` 6장)
 
 예금·적금 금리 비교: https://cleandwh.github.io/cardfolio/rates/ · 위젯: https://cleandwh.github.io/cardfolio/rates/widget.html (설정 방법: `rates/DESIGN.md` 9장)
