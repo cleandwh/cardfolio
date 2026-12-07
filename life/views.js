@@ -40,10 +40,10 @@ function viewHome() {
   const today = todayStr(), y = yearOf(today), al = getAlerts(), hr = new Date().getHours();
   const hello = hr < 5 ? '늦은 밤이에요' : hr < 11 ? '좋은 아침이에요' : hr < 17 ? '좋은 오후예요' : '좋은 저녁이에요';
   if (!hasData()) {
-    return `<div class="hero"><div class="hello">${hello}</div><div class="big">경조사·물품·카드·메모를<br>내 폰 안에만 기록하세요</div><div class="meta"><span>서버 없이 동작하고, 인터넷이 없어도 열려요.</span></div></div>
+    return `<div class="hero"><div class="hello">${hello}</div><div class="big">경조사·물품·카드·메모를<br>내 폰 안에만 기록해요</div><div class="meta"><span>서버 없이 동작하고, 인터넷이 없어도 열려요.</span></div></div>
       <div class="sec"><h2>첫 기록 남기기</h2></div>
       <div class="quick">${SEGS.map(k => `<button data-act="add" data-t="${k}"><span class="kic k-${k}">${ic(KIND_IC[k])}</span>${REG[k].label}</button>`).join('')}</div>
-      <div class="card" style="margin-top:16px"><h3 style="font-size:15px">어떤 앱인지 먼저 보고 싶다면</h3><p class="muted" style="font-size:13px;margin-top:4px">가짜 기록 몇 개를 넣어 화면을 둘러볼 수 있어요. 나중에 설정에서 한 번에 지울 수 있어요.</p>
+      <div class="card" style="margin-top:16px"><h3 style="font-size:15px">어떤 앱인지 먼저 보고 싶다면</h3><p class="muted" style="font-size:13px;margin-top:4px">예시 기록 몇 개를 넣어 화면을 둘러볼 수 있어요. 나중에 설정에서 한 번에 지울 수 있어요.</p>
         <button class="btn tonal block" style="margin-top:12px" data-act="sample-add">${ic('spark', 'sm')}샘플로 둘러보기</button></div>
       <div class="list" style="margin-top:16px">
         <div class="kv"><span class="k">${ic('gift', 'sm')} 경조사<small>사람별로 주고받은 금액과 차액이 자동으로 계산돼요.</small></span></div>
@@ -70,7 +70,7 @@ function viewHome() {
 
 /* ---------- 기록 ---------- */
 function viewRecords() {
-  return `<div class="seg" role="tablist" aria-label="기록 종류">${SEGS.map(k => `<button role="tab" aria-selected="${k === ui.seg}" data-act="seg" data-k="${k}" aria-pressed="${k === ui.seg}">${REG[k].label}</button>`).join('')}</div>
+  return `<div class="seg" role="group" aria-label="기록 종류">${SEGS.map(k => `<button data-act="seg" data-k="${k}" aria-pressed="${k === ui.seg}">${REG[k].label}</button>`).join('')}</div>
     <div style="margin-top:14px">${REG[ui.seg].list()}</div>`;
 }
 
@@ -105,7 +105,7 @@ function personSheet(id) {
     const evs = D.events.filter(e => e.personId === id).sort((a, b) => b.date.localeCompare(a.date));
     const memos = D.memos.filter(m => m.personId === id).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     return {
-      title: '사람',
+      title: '사람 정보',
       body: `<div class="phead">${ava(p.name, 'lg')}<div style="min-width:0"><div class="nm">${esc(p.name)}</div><div class="muted" style="font-size:13px">${esc(p.relation || '관계 미지정')}${p.birthday ? ` · 생일 ${md(p.birthday).replace('.', '월 ')}일` : ''}</div></div></div>
         ${p.memo ? `<div class="card tone" style="white-space:pre-wrap;font-size:14px;margin-bottom:8px">${esc(p.memo)}</div>` : ''}
         <div class="card"><div class="kpis">
@@ -187,7 +187,7 @@ function viewSettings() {
       ${act('backup-out', 'down', '백업 파일 내려받기', '모든 기록과 사진을 파일 하나로 저장해요.')}
       ${canCrypto() ? act('backup-enc', 'lock', '암호를 걸어 내려받기', '암호를 모르면 열 수 없는 파일로 저장해요.') : ''}
       ${act('backup-in', 'up', '백업 파일에서 가져오기', '합치기 또는 덮어쓰기를 고를 수 있어요.')}
-      ${act('csv-out', 'file', '엑셀용 파일로 내보내기', '경조사·물품 목록을 CSV로 저장해요.')}
+      ${act('csv-out', 'file', '엑셀용 파일로 내보내기', '경조사·물품 목록을 엑셀에서 열 수 있는 파일로 저장해요.')}
     </div>
     <p class="note">백업 파일에는 개인 정보가 들어 있어요. 공개된 곳에 올리지 마세요.</p>
 
@@ -197,16 +197,16 @@ function viewSettings() {
     ${canCrypto() ? `<div class="sec"><h2>잠금</h2></div>
     <div class="list">
       ${act(lock ? 'lock-off' : 'lock-on', 'lock', lock ? '화면 잠금 끄기' : '화면 잠금 켜기', lock ? '지금은 앱을 열 때 PIN을 물어봐요.' : '앱을 열 때 4자리 PIN을 물어봐요.')}
-      ${lock ? `<div class="kv"><span class="k">다시 잠그는 시점<small>다른 앱으로 나갔다가 돌아올 때</small></span><span class="v"><span class="seg" role="group" aria-label="다시 잠그는 시점">${LOCK_AFTER.map(([v, l]) => `<button data-act="lock-after" data-v="${v}" aria-pressed="${(lock.after || 0) === v}" style="min-height:32px;padding:0 9px">${l}</button>`).join('')}</span></span></div>` : ''}
+      ${lock ? `<div class="kv" style="display:block;padding-bottom:14px"><span class="k">다시 잠그는 시점<small>다른 앱으로 나갔다가 돌아올 때</small></span><div class="seg" style="margin-top:10px" role="group" aria-label="다시 잠그는 시점">${LOCK_AFTER.map(([v, l]) => `<button data-act="lock-after" data-v="${v}" aria-pressed="${(lock.after || 0) === v}">${l}</button>`).join('')}</div></div>` : ''}
     </div><p class="note">화면 잠금은 폰을 잠깐 남에게 보여줄 때 가리는 용도예요. 저장된 데이터 자체를 암호화하지는 않아요.</p>` : ''}
 
     <div class="sec"><h2>가져오기</h2></div>
-    <div class="list">${act('fin-in', 'card', '재무 대시보드에서 카드 가져오기', '재무 대시보드 백업 파일의 결제수단을 카드 후보로 보여줘요.')}</div>
+    <div class="list">${act('fin-in', 'card', '재무 대시보드에서 카드 가져오기', '재무 대시보드를 쓰고 있다면, 그 백업 파일에서 카드 이름을 불러와요.')}</div>
 
     <div class="sec"><h2>앱</h2></div>
     <div class="list">
-      <div class="kv"><span class="k">오프라인 사용<small>인터넷이 없어도 앱이 열려요.</small></span><span class="v">${swReady ? '<span class="badge ok">준비됨</span>' : swFail ? `<span class="badge">${esc(swFail)}</span>` : '<span class="badge warn">준비 중</span>'}</span></div>
-      <div class="kv"><span class="k">홈 화면 설치<small>${isStandalone() ? '앱으로 실행 중이에요.' : 'Chrome 메뉴(⋮) → 홈 화면에 추가를 누르면 앱처럼 쓸 수 있어요.'}</small></span><span class="v">${isStandalone() ? '<span class="badge ok">설치됨</span>' : installEvt ? '<button class="btn tonal sm" data-act="install">설치</button>' : '<span class="badge">아직</span>'}</span></div>
+      <div class="kv"><span class="k">오프라인 사용<small>인터넷이 없어도 앱이 열려요.</small></span><span class="v">${swReady ? '<span class="badge ok">준비됨</span>' : swFail ? `<span class="badge">${esc(swFail)}</span>` : '<span class="badge warn">곧 준비돼요</span>'}</span></div>
+      <div class="kv"><span class="k">홈 화면 설치<small>${isStandalone() ? '앱으로 실행 중이에요.' : 'Chrome 메뉴(⋮) → 홈 화면에 추가를 누르면 앱처럼 쓸 수 있어요.'}</small></span><span class="v">${isStandalone() ? '<span class="badge ok">설치됨</span>' : installEvt ? '<button class="btn tonal sm" data-act="install">설치</button>' : '<span class="badge">설치 전</span>'}</span></div>
       <a class="row" href="widget.html" style="text-decoration:none;color:inherit"><span class="kic">${ic('box')}</span><span class="main"><span class="t"><span>챙길 일 위젯</span></span><small>챙길 일만 크게 보여 주는 화면이에요. 열어서 Chrome 메뉴 → 홈 화면에 추가를 누르면 바로가기가 생겨요.</small></span>${ic('chev', 'sm chev')}</a>
       <div class="kv"><span class="k">저장 공간<small>${persisted === true ? '브라우저가 임의로 지우지 않도록 보호되고 있어요.' : '사진이 많을수록 늘어나요.'}</small></span><span class="v">${storageEst ? fmtBytes(storageEst.usage || 0) : '—'}</span></div>
       <div class="kv"><span class="k">버전</span><span class="v">${APP_VERSION}</span></div>
@@ -214,9 +214,9 @@ function viewSettings() {
 
     <div class="sec"><h2>데이터</h2></div>
     <div class="list">
-      <div class="kv"><span class="k">기록 현황</span><span class="v" style="font-weight:500;font-size:13px">${STORES.map(k => `${STORE_LABEL[k]} ${D[k].length}`).join(' · ')}</span></div>
-      ${sampleN ? act('sample-del', 'trash', '샘플 기록만 지우기', `둘러보기용 가짜 기록 ${sampleN}건을 지워요. 직접 입력한 기록은 그대로예요.`) : act('sample-add', 'spark', '샘플 기록 넣기', '화면을 둘러볼 수 있게 가짜 기록을 넣어요.')}
+      <div class="kv"><span class="k">기록 현황<small>${STORES.map(k => `${STORE_LABEL[k]} ${D[k].length}`).join(' · ')}</small></span></div>
+      ${sampleN ? act('sample-del', 'trash', '샘플 기록만 지우기', `둘러보기용 예시 기록 ${sampleN}건을 지워요. 직접 입력한 기록은 그대로예요.`) : act('sample-add', 'spark', '샘플 기록 넣기', '화면을 둘러볼 수 있게 예시 기록을 넣어요.')}
       <button type="button" class="row" data-act="wipe"><span class="kic" style="background:var(--danger-soft);color:var(--danger)">${ic('trash')}</span><span class="main"><span class="t" style="color:var(--danger)"><span>모든 기록 삭제</span></span><small>이 폰에 저장된 기록을 전부 지워요. 되돌릴 수 없어요.</small></span></button>
     </div>
-    <p class="note">모든 기록은 이 폰의 브라우저 안(IndexedDB)에만 저장돼요. 서버로 전송되는 데이터는 없어요.</p>`;
+    <p class="note">모든 기록은 이 폰의 브라우저 안에만 저장돼요. 서버로 전송되는 데이터는 없어요.</p>`;
 }

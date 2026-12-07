@@ -14,9 +14,10 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const todayStr = () => fmtDate(new Date());
 const nowISO = () => new Date().toISOString();
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-const yearOf = d => (d || '').slice(0, 4);
-const md = d => d ? `${+d.slice(5, 7)}.${+d.slice(8, 10)}` : '';
-const ymd = d => d ? d.replace(/-/g, '.') : '';
+const yearOf = d => /^\d{4}-/.test(d || '') ? d.slice(0, 4) : '';
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const md = d => DATE_RE.test(d) ? `${+d.slice(5, 7)}.${+d.slice(8, 10)}` : '';
+const ymd = d => DATE_RE.test(d) ? d.replace(/-/g, '.') : '';
 const ddayText = n => n === 0 ? '오늘' : n > 0 ? `D-${n}` : `${-n}일 지남`;
 const actions = {}; // data-act 클릭 처리기 모음
 
@@ -68,6 +69,8 @@ const STORES = C.STORES;
 const D = { people: [], events: [], items: [], cards: [], memos: [] };
 let META = {}; // createdAt, lastBackup, snoozeUntil, theme, lock{salt,hash,after}, recent[]
 let idb = null, storageProblem = '', saveFailed = false, persisted = null;
+let loadFailed = false; // 처음 읽기에 실패한 상태에서는 '전체 다시 쓰기'를 막는다(읽지 못한 기록을 지우지 않도록)
+let stale = false;      // 다른 탭이 바꾼 내용을 아직 못 읽어 온 상태
 const bc = 'BroadcastChannel' in window ? new BroadcastChannel('life') : null; // 다른 탭과 변경 사항 맞추기
 
 function openDB() {
@@ -98,7 +101,7 @@ async function loadAll() {
   try { idb = await openDB(); }
   catch (e) { storageProblem = '이 브라우저에서는 저장소를 쓸 수 없어요. 입력한 내용이 유지되지 않습니다. (사생활 보호 모드나 저장소 차단을 확인해 주세요)'; return; }
   try { await readAll(); }
-  catch (e) { storageProblem = '저장된 데이터를 읽는 중 문제가 생겼어요. 새로고침해도 같으면 백업 파일로 복원해 주세요.'; }
+  catch (e) { loadFailed = true; storageProblem = '저장된 데이터를 읽는 중 문제가 생겼어요. 새로고침해도 같으면 백업 파일로 복원해 주세요.'; }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(v => { persisted = v; }).catch(() => {}); // 브라우저가 임의로 지우지 않도록 요청
 }
 const announce = () => { try { bc && bc.postMessage('changed'); } catch (e) { /* 무시 */ } };
@@ -112,12 +115,13 @@ function saveError(e) {
   toast(e && e.name === 'QuotaExceededError' ? '저장 공간이 부족해요. 사진을 줄이거나 백업 후 정리해 주세요.' : '저장에 실패했어요. 설정에서 백업을 내려받아 두세요.');
 }
 async function put(store, rec) {
-  const a = D[store], i = a.findIndex(x => x.id === rec.id), ts = nowISO();
-  rec = { ...rec, createdAt: rec.createdAt || (i >= 0 && a[i].createdAt) || ts, updatedAt: ts };
+  const prev = D[store].find(x => x.id === rec.id), ts = nowISO();
+  rec = { ...rec, createdAt: rec.createdAt || (prev && prev.createdAt) || ts, updatedAt: ts };
   if (idb) {
     try { const t = idb.transaction(store, 'readwrite'); t.objectStore(store).put(rec); await txDone(t); saveFailed = false; }
     catch (e) { saveError(e); return null; }
   }
+  const a = D[store], i = a.findIndex(x => x.id === rec.id); // 저장을 기다리는 사이 목록이 바뀌었을 수 있어 다시 찾는다
   if (i >= 0) a[i] = rec; else a.push(rec);
   if (!META.createdAt) setMeta('createdAt', todayStr());
   announce();
@@ -135,7 +139,9 @@ async function del(store, id) {
   announce(); return true;
 }
 // 전체 교체(백업 가져오기·전체 삭제). 하나의 트랜잭션이라 중간에 실패하면 원래대로 남는다.
-async function replaceAll(data) {
+// force: 사용자가 '덮어쓰기·전체 삭제'를 명시적으로 고른 경우
+async function replaceAll(data, force) {
+  if (loadFailed && !force) throw new Error('기록을 다 읽지 못한 상태');
   const clean = {}; STORES.forEach(s => clean[s] = (data[s] || []).map(r => normalizeRec(s, r)));
   if (idb) {
     const t = idb.transaction(STORES, 'readwrite');
@@ -143,8 +149,11 @@ async function replaceAll(data) {
     await txDone(t);
   }
   STORES.forEach(s => D[s] = clean[s]);
+  loadFailed = false; stale = false;
   announce();
 }
+// 다른 탭이 바꾼 내용을 못 읽어 온 상태라면 지금 읽어 온다 (전체 다시 쓰기 전에 꼭 부른다)
+async function freshen() { if (stale && idb) { try { await readAll(); stale = false; } catch (e) { /* 다음 기회에 */ } } }
 const hasData = () => STORES.some(s => D[s].length);
 const personOf = id => D.people.find(p => p.id === id);
 const personName = id => (personOf(id) || {}).name || '';
@@ -208,16 +217,22 @@ async function closeSheet(force) {
   if (!top) return;
   if (top.dirty && !force && !await ask({ title: '작성 중인 내용을 버릴까요?', html: '저장하지 않은 내용은 사라져요.', ok: '버리기', danger: true, cancel: '계속 작성' })) return;
   sheets.pop(); goBack(); drawSheet(false);
+  if (stale && !sheets.some(x => x.dirty)) freshen().then(() => { if (!stale && typeof render === 'function') { render(); if (!(scrimEl && $('#f', scrimEl))) refreshSheet(); } });
 }
 function closeAllSheets() { while (sheets.length) { sheets.pop(); goBack(); } drawSheet(false); }
 const refreshSheet = () => { if (sheets.length) drawSheet(false); };
-window.addEventListener('popstate', () => {
+window.addEventListener('popstate', e => {
   if (pendingBack) { pendingBack--; settleBack(); return; }
-  if (viewerEl) { closeViewer(true); return; }
+  const st = e.state || {}, depth = st.sheet || 0;
+  if (dialogs.length > (st.dialog || 0)) { dialogs[dialogs.length - 1].cancel(true); return; } // 뒤로가기 → 맨 위 대화상자만 닫는다
+  if ((st.dialog || 0) > dialogs.length) { goBack(); return; }
+  if (viewerEl && !st.viewer) { closeViewer(true); if (depth >= sheets.length) return; }
+  if (depth > sheets.length || (st.viewer && !viewerEl)) { goBack(); return; } // '앞으로'로 이미 닫힌 화면의 기록에 들어온 경우 → 되돌아간다
+  if (depth === sheets.length) return;
   const top = sheets[sheets.length - 1];
-  if (!top) return;
   if (top.dirty) { history.pushState({ sheet: sheets.length }, ''); closeSheet(); return; } // 뒤로가기로 작성 중인 폼을 날리지 않게
-  sheets.pop(); drawSheet(false);
+  while (sheets.length > depth) sheets.pop();
+  drawSheet(false);
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
@@ -237,6 +252,7 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- 대화상자 ---------- */
+const dialogs = []; // 열려 있는 대화상자(뒤로가기로 닫을 수 있게 기록에 올린다)
 // ask({title, html, ok, cancel, danger, word, input, buttons}) → true/false, input이 있으면 입력값(취소 시 null), buttons가 있으면 고른 값
 function ask(o) {
   return new Promise(res => {
@@ -246,24 +262,29 @@ function ask(o) {
       ? `<div class="btnrow stack">${o.buttons.map(b => `<button type="button" class="btn ${b.cls || ''}" data-v="${esc(b.value)}">${esc(b.label)}</button>`).join('')}<button type="button" class="btn ghost" data-v="">${esc(o.cancel || '취소')}</button></div>`
       : `<div class="btnrow"><button type="button" class="btn ghost" data-v="">${esc(o.cancel || '취소')}</button><button type="button" class="btn ${o.danger ? 'danger fill' : 'pri'}" data-v="ok">${esc(o.ok || '확인')}</button></div>`;
     el.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true" aria-label="${esc(o.title)}"><h2>${esc(o.title)}</h2>${o.html ? `<div class="txt">${o.html}</div>` : ''}
-      ${o.word ? `<label class="field"><span class="lab"><span>확인을 위해 <b>${esc(o.word)}</b> 를 입력해 주세요</span></span><input id="ask-in" autocomplete="off"></label>` : ''}
+      ${o.word ? `<label class="field"><span class="lab"><span>확인을 위해 <b>'${esc(o.word)}'</b>라고 입력해 주세요</span></span><input id="ask-in" autocomplete="off"></label>` : ''}
       ${o.input ? `<label class="field"><span class="lab"><span>${esc(o.input.label)}</span></span><input id="ask-in" type="${o.input.type || 'text'}" autocomplete="off" ${o.input.attrs || ''}><div class="msg">${esc(o.input.hint || '')}</div></label>` : ''}${btns}</div>`;
     document.body.appendChild(el);
     const inp = $('#ask-in', el);
-    const done = v => { el.remove(); document.removeEventListener('keydown', onKey, true); if (prev && prev.focus && document.contains(prev)) prev.focus({ preventScroll: true }); res(v); };
+    const entry = { cancel: null, pushed: false };
+    dialogs.push(entry);
+    whenSettled(() => { if (!dialogs.includes(entry)) return; history.pushState({ dialog: dialogs.length, sheet: sheets.length }, ''); entry.pushed = true; });
+    const done = (v, fromPop) => { const k = dialogs.indexOf(entry); if (k >= 0) dialogs.splice(k, 1); if (!fromPop && entry.pushed) goBack();
+      el.remove(); document.removeEventListener('keydown', onKey, true); if (prev && prev.focus && document.contains(prev)) prev.focus({ preventScroll: true }); res(v); };
     const ok = () => {
       if (o.word) { if (inp.value.trim() !== o.word) { toast('입력이 달라 취소했어요.'); return done(false); } return done(true); }
       if (o.input) return done(inp.value);
       done(true);
     };
-    const cancel = () => done(o.input ? null : o.buttons ? '' : false);
-    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); cancel(); } if (e.key === 'Enter' && inp && document.activeElement === inp) { e.preventDefault(); ok(); } };
+    const cancel = fromPop => done(o.input ? null : o.buttons ? '' : false, fromPop);
+    entry.cancel = cancel;
+    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); cancel(false); } if (e.key === 'Enter' && inp && document.activeElement === inp) { e.preventDefault(); ok(); } };
     document.addEventListener('keydown', onKey, true);
     el.addEventListener('click', e => {
-      if (e.target === el) return cancel();
+      if (e.target === el) return cancel(false);
       const b = e.target.closest('button[data-v]'); if (!b) return;
       if (o.buttons) return done(b.dataset.v);
-      b.dataset.v === 'ok' ? ok() : cancel();
+      b.dataset.v === 'ok' ? ok() : cancel(false);
     });
     (inp || $('.btnrow button:last-child', el)).focus();
   });
@@ -279,13 +300,14 @@ function openViewer(src) {
   let last = 0; img.addEventListener('touchend', () => { const t = Date.now(); if (t - last < 300) img.classList.toggle('zoom'); last = t; });
   $('[data-a=close]', viewerEl).addEventListener('click', () => closeViewer());
   document.body.appendChild(viewerEl);
-  whenSettled(() => history.pushState({ viewer: 1 }, ''));
+  const el = viewerEl;
+  whenSettled(() => { if (viewerEl !== el) return; history.pushState({ viewer: 1, sheet: sheets.length }, ''); el._pushed = true; });
 }
-function closeViewer(fromPop) { if (!viewerEl) return; viewerEl.remove(); viewerEl = null; if (!fromPop) { goBack(); } }
+function closeViewer(fromPop) { if (!viewerEl) return; const pushed = viewerEl._pushed; viewerEl.remove(); viewerEl = null; if (!fromPop && pushed) goBack(); }
 
 /* ---------- 입력 도우미 ---------- */
 // 폼 필드 한 칸: 이름표 + 입력 + 안내/오류 문구 자리
-const field = (name, label, control, o = {}) => `<${o.div ? 'div' : 'label'} class="field" data-f="${name}"><span class="lab"><span>${label}</span>${o.opt ? '<span class="opt">선택</span>' : ''}</span>${control}<div class="msg" data-msg>${o.msg || ''}</div></${o.div ? 'div' : 'label'}>`;
+const field = (name, label, control, o = {}) => `<${o.div ? 'div' : 'label'} class="field" data-f="${name}"><span class="lab"><span>${label}</span>${o.opt ? '<span class="opt">선택 입력</span>' : ''}</span>${control}<div class="msg" data-msg>${o.msg || ''}</div></${o.div ? 'div' : 'label'}>`;
 const options = (arr, sel, blank) => (blank != null ? `<option value="">${esc(blank)}</option>` : '') + arr.map(v => `<option${v === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
 const moneyInput = (name, v, ph = '0') => `<div class="affix"><input name="${name}" inputmode="numeric" data-money placeholder="${ph}" value="${v === '' || v == null ? '' : won(v)}" autocomplete="off"><span class="unit">원</span></div>`;
 // 금액 입력: 숫자만 남기고 세 자리마다 쉼표, 아래에 '125만원'처럼 읽는 법 표시
@@ -300,7 +322,7 @@ function formatMoney(inp) {
   if (msg && !f.classList.contains('err')) msg.textContent = digits && Number(digits) >= 10000 ? C.amountWords(digits) : '';
 }
 // 고치기 시작하면 그 칸의 오류 표시는 지운다
-const clearErr = e => { const f = e.target.closest && e.target.closest('.field.err'); if (f) { f.classList.remove('err'); const m = $('[data-msg]', f); if (m) m.textContent = ''; } };
+const clearErr = e => { const f = e.target.closest && e.target.closest('.field.err'); if (f) { f.classList.remove('err'); const m = $('[data-msg]', f); if (m) { m.textContent = ''; m.removeAttribute('role'); } $$('[aria-invalid]', f).forEach(i => i.removeAttribute('aria-invalid')); } };
 document.addEventListener('input', e => { clearErr(e); if (e.target.matches && e.target.matches('[data-money]')) formatMoney(e.target); });
 document.addEventListener('change', clearErr);
 // 폼 오류 표시: { 필드이름: '문구' }
@@ -309,10 +331,11 @@ function showErrors(form, errs) {
   let first = null;
   for (const [k, msg] of Object.entries(errs)) {
     const f = $(`.field[data-f="${k}"]`, form); if (!f) { toast(msg); continue; }
-    f.classList.add('err'); const m = $('[data-msg]', f); if (m) m.textContent = msg;
+    f.classList.add('err'); const m = $('[data-msg]', f); if (m) { m.textContent = msg; m.setAttribute('role', 'alert'); }
+    $$('input:not([type=hidden]),select,textarea', f).forEach(i => i.setAttribute('aria-invalid', 'true'));
     first = first || f;
   }
-  if (first) { first.scrollIntoView({ block: 'center', behavior: 'smooth' }); const i = $('input,select,textarea', first); if (i) i.focus({ preventScroll: true }); }
+  if (first) { first.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); const i = $('input,select,textarea', first); if (i) i.focus({ preventScroll: true }); }
 }
 // 검색어 강조: 원문을 안전하게 escape한 뒤 일치 부분만 <mark>
 function hilite(text, toks) {

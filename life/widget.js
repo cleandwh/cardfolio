@@ -35,7 +35,7 @@
     const money = v => MONEY && v ? ' · ' + C.won(v) + '원' : '';
     const t = a.kind === 'warranty' ? [`${a.title} 보증 만료`, `${ymd(a.date)}까지`] : a.kind === 'card' ? [`${a.title} 연회비`, `${a.month}월 갱신${money(a.fee)}`]
       : a.kind === 'event' ? [a.title, `${ymd(a.date)}${money(a.amount)}`] : [`${a.title} 님 생일`, ymd(a.date)];
-    return `<li><span class="kic k-${a.kind === 'event' && a.direction === 'received' ? 'event recv' : a.kind}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[a.kind]}</svg></span><span class="tx"><b>${esc(t[0])}</b><span>${esc(t[1])}</span></span>${badge}</li>`;
+    return `<li><span class="kic k-${a.kind === 'event' && a.direction === 'received' ? 'event recv' : a.kind}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[a.kind]}</svg></span><span class="tx"><b>${esc(t[0])}</b><span>${esc(t[1])}<i class="dd"> · ${dd}</i></span></span>${badge}</li>`;
   }
   async function draw() {
     const body = $('#body'), now = new Date();
@@ -51,7 +51,7 @@
     body.innerHTML = `<div class="head"><div class="big">${al.length ? `챙길 일 <b>${al.length}건</b>` : '챙길 일이 없어요'}</div>
         ${MONEY ? `<div class="sum"><div><b>${C.amountShort(st.sent)}</b>올해 보냄</div><div><b>${C.amountShort(st.received)}</b>올해 받음</div></div>` : ''}</div>
       ${al.length ? `<ol>${al.slice(0, N).map(line).join('')}</ol>` : ''}
-      <div class="rest"><span>${al.length > N ? `외 ${al.length - N}건` : al.length ? '보증·연회비·경조사·생일' : '보증 만료·연회비·경조사·생일이 가까워지면 여기에 보여요'}</span></div>`;
+      <div class="rest"><span>${al.length > N ? `외 ${al.length - N}건` : al.length ? '보증·연회비·경조사·생일 알림' : '보증 만료·연회비·경조사·생일이 가까워지면 여기에 보여요'}</span></div>`;
     fit();
   }
   // 공간에 들어가는 만큼만 보여 준다(잘린 줄이 보이지 않게)

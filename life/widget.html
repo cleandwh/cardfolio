@@ -44,9 +44,10 @@ li .tx span{display:block;font-size:11px;color:var(--text-2);white-space:nowrap;
 .rest{margin-top:auto;padding-top:6px;font-size:11px;color:var(--text-3);display:flex;justify-content:space-between;gap:8px}
 .msg{margin:auto;text-align:center;color:var(--text-2);font-size:var(--fs-sm);line-height:1.5}
 .msg b{display:block;color:var(--text);font-size:var(--fs-md);margin-bottom:2px}
-@container (max-height: 150px){ ol li:nth-child(n+2){display:none} ol{border-top:0;margin-top:2px;padding-top:0} .head .sum,.rest{display:none} .head .big{font-size:clamp(17px,8cqw,24px)} }
+@container (max-height: 120px){ ol li:nth-child(n+2){display:none} ol{border-top:0;margin-top:2px;padding-top:0} .head .sum,.rest{display:none} .head .big{font-size:clamp(17px,8cqw,24px)} }
 @container (max-height: 240px){ .head .sum{display:none} }
-@container (max-width: 220px){ .top time{display:none} li .kic{display:none} }
+.dd{display:none;font-style:normal;font-weight:700;color:var(--warn)}
+@container (max-width: 220px){ .top time{display:none} li .kic,li .badge{display:none} .dd{display:inline} }
 @container (min-width: 560px) and (min-height: 200px){
   .body{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:28px;align-items:center}
   .head .big{font-size:clamp(30px,6cqw,56px)} .head .sum{margin-top:14px;gap:22px;font-size:var(--fs-sm)} .head .sum b{font-size:var(--fs-xl)}

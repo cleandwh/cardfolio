@@ -10,6 +10,7 @@
   const pad = n => String(n).padStart(2, '0');
   const fmtDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const utc = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN; };
+  const isDate = s => !isNaN(utc(s));
   const dayDiff = (a, b) => Math.round((utc(b) - utc(a)) / 86400000); // b - a (일)
   const addDays = (s, n) => { const t = new Date(utc(s) + n * 86400000); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`; };
   const won = n => Math.round(Number(n) || 0).toLocaleString('ko-KR');
@@ -73,6 +74,7 @@
     }
     for (const e of db.events) {
       if (e.date < today) continue;
+      if (e.date === today && (!e.createdAt || fmtDate(new Date(e.createdAt)) >= today)) continue;
       const d = dayDiff(today, e.date);
       if (d <= E) out.push({ kind: 'event', id: e.id, days: d, title: `${personName(db, e.personId) || '(이름 없음)'} ${e.kind || ''}`.trim(), date: e.date, direction: e.direction, amount: num(e.amount) });
     }
@@ -179,10 +181,10 @@
     return null;
   }
   const PERIOD_RE = /(\d{4}\s*년(\s*\d{1,2}\s*월)?|재작년|작년|지난해|전년|올해|금년|올\s*한해|이번\s*달|이달|지난\s*달|저번\s*달)/g;
-  const STOP = new Set(['얼마', '얼마나', '했어', '했지', '했나', '줬어', '줬지', '준', '받았어', '받았지', '보냈어', '보냈지', '언제', '뭐', '무엇', '어디', '알려줘', '알려', '있어', '있지', '몇', '건', '번', '적', '지금까지', '총', '전부', '모두', '합계', '내가', '나', '내', '했었지', '했었어', '샀어', '샀지', '산', '것', '거', '무슨', '어떤', '다', '축의금', '부조금', '조의금', '축의', '부조', '조의', '경조사', '경조사비', '금액', '가격', '얼마였지', '내역']);
+  const STOP = new Set(['얼마', '얼마나', '했어', '했지', '했나', '줬어', '줬지', '준', '받았어', '받았지', '보냈어', '보냈지', '언제', '뭐', '무엇', '어디', '알려줘', '알려', '있어', '있지', '몇', '건', '번', '적', '지금까지', '총', '전부', '모두', '합계', '내가', '나', '내', '했었지', '했었어', '샀어', '샀지', '산', '것', '거', '무슨', '어떤', '다', '축의금', '부조금', '조의금', '축의', '부조', '조의', '경조사', '경조사비', '금액', '가격', '얼마였지', '내역', '물품', '물건', '구매', '구입', '구매한', '구입한', '지출', '영수증', '보증', '메모', '카드', '연회비', '기록', '준', '줬어', '샀던', '낸', '냈어', '보낸', '받은', '에게', '한테', '에게서', '한테서', '님', '장례', '장례식', '조문', '결혼식', '청첩장', '받음', '보냄', '금액']);
   const TYPE_WORDS = [
-    ['event', /경조사|축의|부조|조의|결혼|부고|돌잔치|개업|상조|보냈|받았|줬|준/],
-    ['item', /구매|구입|샀|산 |보증|a\/s|as |물품|영수증|가격/i],
+    ['event', /경조사|축의|부조|조의|결혼|부고|돌잔치|개업|상조|보냈|보낸|받았|받은|줬/],
+    ['item', /구매|구입|샀|(^|\s)산(\s|$)|보증|a\/s|(^|\s)as(\s|$)|물품|물건|영수증/i],
     ['card', /카드|연회비/],
     ['memo', /메모|생각|기록해/]
   ];
@@ -191,13 +193,20 @@
   // 질문에서 기간·사람·종류·키워드 추출
   function parseQuestion(q, db, today) {
     const period = parsePeriod(q, today);
-    const people = db.people.filter(p => p.name && q.includes(p.name)).sort((a, b) => b.name.length - a.name.length);
-    const kinds = KINDS.filter(k => k !== '기타' && q.includes(k));
-    let rest = q.replace(PERIOD_RE, ' ');
-    for (const p of people) rest = rest.split(p.name).join(' ');
-    const keywords = rest.split(/[\s,.?!]+/).map(t => t.trim()).filter(Boolean).map(stripParticle).filter(t => t.length >= 2 && !STOP.has(t) && !KINDS.includes(t));
-    const types = TYPE_WORDS.filter(([, re]) => re.test(q)).map(([t]) => t);
-    return { period, people, kinds, keywords, types };
+    // 긴 이름부터 찾고, 찾은 이름은 지운 뒤 다음 이름을 찾는다 ('김철수'가 있으면 '김철'은 따로 세지 않는다)
+    let rest = q; const people = [];
+    for (const p of [...db.people].filter(p => p.name).sort((a, b) => b.name.length - a.name.length)) if (rest.includes(p.name)) { people.push(p); rest = rest.split(p.name).join(' '); }
+    // 행사 종류는 이름을 뺀 나머지에서만 찾는다. '돌'은 한 글자라 낱말로 쓰였을 때만 인정
+    const kinds = KINDS.filter(k => k !== '기타' && (k === '돌' ? /(^|\s)돌(잔치|\s|$)/.test(rest) : rest.includes(k)));
+    if (/장례|조문|부의|조의/.test(rest) && !kinds.includes('부고')) kinds.push('부고');
+    if (/축의|결혼식|청첩/.test(rest) && !kinds.includes('결혼')) kinds.push('결혼');
+    const types = TYPE_WORDS.filter(([, re]) => re.test(rest)).map(([t]) => t);
+    // 방향: '받은·받았' → 받음, '보낸·보냈·줬·냈·했' → 보냄. 둘 다 있거나 없으면 양쪽 모두
+    const wantR = /받은|받았|받음/.test(rest), wantS = /보낸|보냈|보냄|줬|냈|했/.test(rest);
+    const dir = wantR && !wantS ? 'received' : wantS && !wantR ? 'sent' : '';
+    rest = rest.replace(PERIOD_RE, ' ');
+    const keywords = rest.split(/[\s,.?!]+/).map(t => t.trim()).filter(Boolean).map(stripParticle).filter(t => t.length >= 2 && !STOP.has(t) && !KINDS.includes(t) && t !== '돌잔치');
+    return { period, people, kinds, keywords, types, dir };
   }
 
   // 질문에 필요한 근거를 모은다: 관련 기록(상위 limit건) + 앱이 계산한 합계.
@@ -219,12 +228,13 @@
     }
     const kindSel = f.kinds.length === 1 ? f.kinds[0] : undefined;
     const evSum = sumEvents(db.events, { personIds, from, to, kind: kindSel, today });
+    const planned = sumEvents(db.events.filter(e => e.date > today), { personIds, from, to, kind: kindSel }); // 아직 날짜가 안 된 예정 기록(합계에는 넣지 않는다)
     const perPerson = f.people.map(p => ({ id: p.id, name: p.name, ...sumEvents(db.events, { personId: p.id, from, to, kind: kindSel, today }) }));
     const spend = itemSpend(db.items.filter(i => !f.keywords.length || f.keywords.some(k => norm([i.name, i.category, i.store].join(' ')).includes(norm(k)))), { from, to });
     return {
-      question: q, today, filters: { period: f.period, people: f.people.map(p => p.name), kinds: f.kinds, keywords: f.keywords, types: f.types },
+      question: q, today, filters: { period: f.period, people: f.people.map(p => p.name), kinds: f.kinds, keywords: f.keywords, types: f.types, dir: f.dir },
       records: recs.slice(0, limit), totalMatched: recs.length,
-      totals: { events: evSum, perPerson, items: { total: spend.total, count: spend.count, byCategory: spend.byCategory } }
+      totals: { events: evSum, planned, perPerson, items: { total: spend.total, count: spend.count, byCategory: spend.byCategory } }
     };
   }
 
@@ -260,7 +270,8 @@
   function amountShort(v) {
     const n = Math.round(num(v)), a = Math.abs(n);
     if (a >= 1e8) return (n / 1e8).toFixed(a % 1e8 ? 1 : 0).replace(/\.0$/, '') + '억';
-    if (a >= 1e4) return Math.round(n / 1e4).toLocaleString('ko-KR') + '만';
+    if (a >= 1e5) return Math.round(n / 1e4).toLocaleString('ko-KR') + '만';
+    if (a >= 1e4) return (Math.round(n / 1e3) / 10).toString() + '만';
     return n.toLocaleString('ko-KR');
   }
 
@@ -301,9 +312,14 @@
   function quickAnswer(ctx) {
     const f = ctx.filters, t = ctx.totals, per = f.period ? f.period.label + ' ' : '', kind = f.kinds.length === 1 ? f.kinds[0] + ' ' : '';
     const lines = [];
-    const evLine = x => [x.countSent ? `보낸 ${won(x.sent)}원(${x.countSent}건)` : '', x.countReceived ? `받은 ${won(x.received)}원(${x.countReceived}건)` : ''].filter(Boolean).join(' · ');
+    const dir = f.dir || '';
+    const evLine = x => [dir !== 'received' && x.countSent ? `보낸 ${won(x.sent)}원(${x.countSent}건)` : '', dir !== 'sent' && x.countReceived ? `받은 ${won(x.received)}원(${x.countReceived}건)` : ''].filter(Boolean).join(' · ');
+    const has = x => (dir === 'sent' ? x.countSent : dir === 'received' ? x.countReceived : x.count) > 0;
+    const none = dir === 'sent' ? '보낸 ' : dir === 'received' ? '받은 ' : '';
+    const plan = () => { const p = t.planned; if (!p) return; const parts = [dir !== 'received' && p.countSent ? '보낼 ' + won(p.sent) + '원' : '', dir !== 'sent' && p.countReceived ? '받을 ' + won(p.received) + '원' : ''].filter(Boolean); if (parts.length) lines.push(`아직 날짜가 안 된 예정 기록은 따로 있어요 (${parts.join(' · ')}).`); };
     if (f.people.length) {
-      for (const p of t.perPerson) lines.push(p.count ? `${per}${p.name} 님 ${kind}경조사: ${evLine(p)}` : `${per}${p.name} 님과의 ${kind}경조사 기록이 없어요.`);
+      for (const p of t.perPerson) lines.push(has(p) ? `${per}${p.name} 님 ${kind}경조사: ${evLine(p)}` : `${per}${p.name} 님과의 ${none}${kind}경조사 기록이 없어요.`);
+      plan();
       return { title: '기록으로 계산한 답', lines };
     }
     const wantItem = f.types.includes('item'), wantEvent = f.types.includes('event') || f.kinds.length;
@@ -311,7 +327,7 @@
       const what = f.keywords.length ? `'${f.keywords.join(' ')}' ` : '';
       lines.push(t.items.count ? `${per}${what}물품 지출: ${won(t.items.total)}원 (${t.items.count}건)` : `${per}${what}물품 기록이 없어요.`);
     }
-    if (wantEvent || (!lines.length && f.period)) lines.push(t.events.count ? `${per}${kind}경조사: ${evLine(t.events)}` : `${per}${kind}경조사 기록이 없어요.`);
+    if (wantEvent || (!lines.length && f.period && !f.types.length)) { lines.push(has(t.events) ? `${per}${kind}경조사: ${evLine(t.events)}` : `${per}${none}${kind}경조사 기록이 없어요.`); plan(); }
     if (!lines.length) return null;
     return { title: '기록으로 계산한 답', lines };
   }
@@ -357,6 +373,6 @@
     return toCSV(rows);
   }
 
-  const api = { fmtDate, utc, dayDiff, addDays, won, num, norm, REL, KINDS, DIR, WAYS, STORES, chosung, matchText, itemPhotos, amountWords, amountShort, sumEvents, personTotals, itemSpend, eventStats, personInsight, recentActivity, alerts, flatten, searchRecords, parseQuestion, buildContext, contextToText, quickAnswer, mergeData, toCSV, eventsCSV, itemsCSV };
+  const api = { fmtDate, utc, isDate, dayDiff, addDays, won, num, norm, REL, KINDS, DIR, WAYS, STORES, chosung, matchText, itemPhotos, amountWords, amountShort, sumEvents, personTotals, itemSpend, eventStats, personInsight, recentActivity, alerts, flatten, searchRecords, parseQuestion, buildContext, contextToText, quickAnswer, mergeData, toCSV, eventsCSV, itemsCSV };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LifeCore = api;
 })(typeof self !== 'undefined' ? self : this);

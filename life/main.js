@@ -32,9 +32,11 @@ async function pinHash(pin, saltB64, iter) {
 }
 
 /* ---------- 백업 내보내기 ---------- */
-let skipLockOnce = false; // 파일·사진 고르기로 잠깐 나갔다 올 때는 다시 잠그지 않는다
-const pickFile = input => { skipLockOnce = true; input.click(); };
-document.addEventListener('click', e => { if (e.target.closest && e.target.closest('input[type=file],[data-add]')) skipLockOnce = true; }, true);
+let skipLockUntil = 0; // 파일·사진 고르기로 잠깐 나갔다 올 때(최대 2분)는 다시 잠그지 않는다
+const armPicker = () => { skipLockUntil = Date.now() + 120000; };
+const pickFile = input => { armPicker(); input.click(); };
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('input[type=file],[data-add]')) armPicker(); }, true);
+document.addEventListener('change', e => { if (e.target.type === 'file') skipLockUntil = 0; }, true);
 
 async function exportBackup(withPassword) {
   const obj = { app: 'life', schema: 1, version: APP_VERSION, exportedAt: nowISO() };
@@ -64,19 +66,30 @@ async function exportCSV() {
 /* ---------- 백업 가져오기 (합치기 / 덮어쓰기) ---------- */
 // 가져온 파일은 믿을 수 없는 입력으로 다룬다: 형태 확인, 사진은 data:image만 허용.
 function sanitizeImport(obj) {
-  const data = {}, str = v => typeof v === 'string' ? v : v == null ? '' : String(v);
+  const str = (v, max = 20000) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '').slice(0, max);
+  const date = v => (typeof v === 'string' && DATE_RE.test(v) && C.isDate(v) ? v : '');
+  const iso = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(v) ? v : '');
+  const base = r => ({ id: r.id.slice(0, 80), createdAt: iso(r.createdAt), updatedAt: iso(r.updatedAt), ...(r.sample === true ? { sample: true } : {}) });
+  const PHOTO = new RegExp('^data:image/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$');
+  const shape = {
+    people: r => ({ ...base(r), name: str(r.name, 80).trim(), relation: str(r.relation, 20), birthday: date(r.birthday), memo: str(r.memo) }),
+    events: r => ({ ...base(r), date: date(r.date), personId: str(r.personId, 80), relation: str(r.relation, 20), kind: str(r.kind, 40) || '기타', direction: r.direction === 'received' ? 'received' : 'sent', amount: Math.max(0, num(r.amount)), method: str(r.method, 20), memo: str(r.memo) }),
+    items: r => ({ ...base(r), name: str(r.name, 200), date: date(r.date), price: Math.max(0, num(r.price)), category: str(r.category, 40), store: str(r.store, 80), cardId: str(r.cardId, 80), cardName: str(r.cardName, 80), warrantyEnd: date(r.warrantyEnd), asContact: str(r.asContact, 80), memo: str(r.memo),
+      photos: C.itemPhotos(r).filter(p => typeof p === 'string' && p.length < 3000000 && PHOTO.test(p)).slice(0, MAX_PHOTOS) }),
+    cards: r => ({ ...base(r), name: str(r.name, 80), fee: Math.max(0, num(r.fee)), renewMonth: Number.isInteger(+r.renewMonth) && +r.renewMonth >= 1 && +r.renewMonth <= 12 ? +r.renewMonth : '', memo: str(r.memo) }),
+    memos: r => ({ ...base(r), date: date(r.date), title: str(r.title, 200), body: str(r.body, 100000), tags: (Array.isArray(r.tags) ? r.tags : []).map(t => str(t, 30).trim()).filter(Boolean).slice(0, 12), personId: str(r.personId, 80), pinned: r.pinned === true })
+  };
+  const data = {};
   for (const s of STORES) {
-    data[s] = (Array.isArray(obj[s]) ? obj[s] : []).filter(r => r && typeof r === 'object' && typeof r.id === 'string' && r.id).map(r => {
-      const o = { ...r };
-      if (s === 'items') { o.photos = C.itemPhotos(r).filter(p => typeof p === 'string' && /^data:image\/(jpeg|png|webp|gif);base64,/.test(p)).slice(0, MAX_PHOTOS); delete o.photo; o.price = num(o.price); o.name = str(o.name); o.date = str(o.date); }
-      if (s === 'events') { o.amount = num(o.amount); o.date = str(o.date); o.direction = o.direction === 'received' ? 'received' : 'sent'; o.kind = str(o.kind) || '기타'; }
-      if (s === 'memos') { o.tags = Array.isArray(o.tags) ? o.tags.map(str).filter(Boolean) : []; o.title = str(o.title); o.body = str(o.body); o.date = str(o.date); }
-      if (s === 'people') { o.name = str(o.name); }
-      if (s === 'cards') { o.name = str(o.name); o.fee = num(o.fee); }
-      return o;
-    });
+    const seen = new Set();
+    data[s] = (Array.isArray(obj[s]) ? obj[s] : []).filter(r => r && typeof r === 'object' && typeof r.id === 'string' && r.id && !seen.has(r.id) && seen.add(r.id)).map(shape[s]);
   }
-  data.events = data.events.filter(e => C.utc(e.date));
+  data.people = data.people.filter(p => p.name);
+  data.events = data.events.filter(e => e.date);   // 날짜 없는 경조사는 합계를 왜곡하므로 받지 않는다
+  data.items = data.items.filter(i => i.name);
+  data.cards = data.cards.filter(c => c.name);
+  const pid = new Set(data.people.map(p => p.id));
+  data.memos.forEach(m => { if (m.personId && !pid.has(m.personId) && !personOf(m.personId)) m.personId = ''; });
   return data;
 }
 async function importBackup(file) {
@@ -91,6 +104,7 @@ async function importBackup(file) {
   if (!obj || obj.app !== 'life' || obj.schema !== 1 || !Array.isArray(obj.events) || !Array.isArray(obj.people)) { toast('이 앱의 백업 파일이 아니에요.'); return; }
   const data = sanitizeImport(obj);
   const counts = STORES.map(s => `${STORE_LABEL[s]} ${data[s].length}`).join(' · ');
+  await freshen();
   let mode = 'replace';
   if (hasData()) {
     mode = await ask({ title: '백업 가져오기', html: `백업 파일: ${counts}<br><br><b>합치기</b>는 지금 기록을 그대로 두고 백업의 기록을 더해요(같은 기록은 최근에 고친 쪽을 남겨요).<br><b>덮어쓰기</b>는 지금 기록을 모두 지우고 백업 내용으로 바꿔요.`,
@@ -102,7 +116,7 @@ async function importBackup(file) {
     if (mode === 'merge') {
       const m = C.mergeData(D, data); await replaceAll(m.data);
       toast(`합쳤어요. 새로 추가 ${m.added}건 · 갱신 ${m.updated}건`);
-    } else { await replaceAll(data); await setMeta('lastBackup', todayStr()); toast('백업을 가져왔어요.'); }
+    } else { await replaceAll(data, true); await setMeta('lastBackup', todayStr()); toast('백업을 가져왔어요.'); }
   } catch (e) { toast('가져오기에 실패했어요. 기존 기록은 그대로예요.'); return; }
   render();
 }
@@ -158,14 +172,15 @@ async function lockOff() {
   const pin = await ask({ title: '화면 잠금 끄기', input: { label: '지금 PIN', type: 'password', attrs: 'inputmode="numeric" maxlength="4" autocomplete="off"' }, ok: '끄기' });
   if (pin == null) return;
   if (await pinHash(pin, META.lock.salt, META.lock.iter) !== META.lock.hash) { toast('PIN이 맞지 않아요.'); return; }
-  await setMeta('lock', null); render(); toast('화면 잠금을 껐어요.');
+  await setMeta('lock', null); await setMeta('lockFail', null); render(); toast('화면 잠금을 껐어요.');
 }
 function showLock() {
   if (lockEl || !META.lock || !canCrypto()) return;
-  let pin = '', fails = 0, waitUntil = 0, busy = false;
+  const lf = META.lockFail || {};
+  let pin = '', fails = lf.n || 0, waitUntil = lf.until || 0, busy = false; // 새로고침해도 실패 횟수·대기 시간이 유지된다
   lockEl = document.createElement('div'); lockEl.className = 'lock'; lockEl.setAttribute('role', 'dialog'); lockEl.setAttribute('aria-modal', 'true'); lockEl.setAttribute('aria-label', '화면 잠금');
   lockEl.innerHTML = `<div class="logo">${ic('lock', 'lg')}</div><h2>PIN을 입력해 주세요</h2><div class="dots" aria-hidden="true">${'<i></i>'.repeat(4)}</div><div class="msg" role="status"></div>
-    <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" data-n="${n}">${n}</button>`).join('')}<button type="button" class="x" data-n="clear">지우기</button><button type="button" data-n="0">0</button><button type="button" class="x" data-n="back" aria-label="한 글자 지우기">${ic('back')}</button></div>
+    <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" data-n="${n}">${n}</button>`).join('')}<button type="button" class="x" data-n="clear">전체 지우기</button><button type="button" data-n="0">0</button><button type="button" class="x" data-n="back" aria-label="한 글자 지우기">${ic('back')}</button></div>
     <button type="button" class="forgot" data-forgot>PIN을 잊었어요</button>`;
   document.body.appendChild(lockEl);
   $$('.app,.tabbar,.fab,.scrim').forEach(n => n.setAttribute('inert', ''));
@@ -182,11 +197,12 @@ function showLock() {
     busy = true;
     const ok = await pinHash(pin, META.lock.salt, META.lock.iter) === META.lock.hash;
     busy = false;
-    if (ok) return unlock();
+    if (ok) { if (META.lockFail) setMeta('lockFail', null); return unlock(); }
     pin = ''; fails++; draw();
     const dd = $('.dots', lockEl); dd.classList.remove('shake'); void dd.offsetWidth; dd.classList.add('shake');
     if (fails >= 5) { waitUntil = Date.now() + 30000 * Math.min(4, fails - 4); msg.textContent = `여러 번 틀렸어요. ${Math.ceil((waitUntil - Date.now()) / 1000)}초 뒤에 다시 시도해 주세요.`; }
     else msg.textContent = `PIN이 맞지 않아요. (${fails}/5)`;
+    setMeta('lockFail', { n: fails, until: waitUntil });
   };
   const onKey = e => { if (!lockEl || $('.scrim.center')) return; if (/^\d$/.test(e.key)) { e.preventDefault(); press(e.key); } else if (e.key === 'Backspace') { e.preventDefault(); press('back'); } };
   document.addEventListener('keydown', onKey, true);
@@ -194,27 +210,28 @@ function showLock() {
     const b = e.target.closest('[data-n]'); if (b) return press(b.dataset.n);
     if (e.target.closest('[data-forgot]')) {
       if (!await ask({ title: 'PIN을 잊었나요?', html: 'PIN은 되찾을 수 없어요. 계속하면 <b>이 폰의 모든 기록과 잠금 설정이 지워져요.</b><br>백업 파일이 있다면 지운 뒤에 다시 가져올 수 있어요.', ok: '모두 지우고 초기화', danger: true, word: '초기화' })) return;
-      try { await replaceAll({}); } catch (err) { toast('초기화에 실패했어요.'); return; }
-      await setMeta('lock', null); await setMeta('lastBackup', ''); closeAllSheets(); unlock(); render(); toast('초기화했어요.');
+      try { await replaceAll({}, true); } catch (err) { toast('초기화에 실패했어요.'); return; }
+      for (const k of ['lock', 'lockFail', 'recent', 'createdAt', 'snoozeUntil', 'lastBackup']) await setMeta(k, null); closeAllSheets(); unlock(); render(); toast('초기화했어요.');
     }
   });
   $('[data-n="1"]', lockEl).focus();
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
-  if (META.lock && hiddenAt && !skipLockOnce && (Date.now() - hiddenAt) / 60000 >= (META.lock.after || 0)) showLock();
-  skipLockOnce = false;
+  if (META.lock && hiddenAt && Date.now() > skipLockUntil && (Date.now() - hiddenAt) / 60000 >= (META.lock.after || 0)) showLock();
+  skipLockUntil = 0;
   if (!sheets.length && !lockEl && lastRenderDay !== todayStr()) render(); // 날짜가 바뀌면 알림을 다시 계산
 });
 
 /* ---------- 샘플 기록 (둘러보기용, sample:true 표시) ---------- */
 async function addSample() {
+  await freshen();
   const t = todayStr(), d = n => C.addDays(t, n), ts = nowISO(), y = +t.slice(0, 4);
   const S = (o, i) => ({ ...o, sample: true, createdAt: ts, updatedAt: new Date(Date.now() - i * 60000).toISOString() });
   const P = [['김하늘', '친구', `1990-${d(9).slice(5)}`], ['이도윤', '직장', ''], ['박서연', '친구', ''], ['최민준', '가족', `1962-${d(40).slice(5)}`], ['정지우', '직장', ''], ['한유진', '지인', '']]
     .map(([name, relation, birthday], i) => S({ id: 's-p' + i, name, relation, birthday, memo: i === 0 ? '대학 동기. 아이 이름은 하준' : '' }, 50 + i));
   const ev = (i, n, p, kind, dir, amount, method = '현금', memo = '') => S({ id: 's-e' + i, date: d(n), personId: 's-p' + p, relation: P[p].relation, kind, direction: dir, amount, method, memo }, 20 + i);
-  const E = [ev(0, 12, 1, '결혼', 'sent', 100000, '계좌', '예정 — 토요일 12시 강남'), ev(1, -9, 0, '돌', 'sent', 100000), ev(2, -38, 2, '결혼', 'sent', 100000, '계좌'), ev(3, -75, 4, '부고', 'sent', 50000, '계좌'),
+  const E = [ev(0, 12, 1, '결혼', 'sent', 100000, '계좌', '토요일 12시 강남'), ev(1, -9, 0, '돌', 'sent', 100000), ev(2, -38, 2, '결혼', 'sent', 100000, '계좌'), ev(3, -75, 4, '부고', 'sent', 50000, '계좌'),
     ev(4, -120, 3, '생일', 'sent', 300000, '현금', '칠순'), ev(5, -160, 0, '결혼', 'received', 200000, '현금', '내 결혼식'), ev(6, -160, 1, '결혼', 'received', 100000), ev(7, -160, 2, '결혼', 'received', 100000),
     ev(8, -160, 4, '결혼', 'received', 50000), ev(9, -160, 5, '결혼', 'received', 50000), ev(10, -210, 5, '개업', 'sent', 50000, '선물', '화분'), ev(11, -400, 0, '결혼', 'sent', 150000, '계좌'), ev(12, -430, 1, '부고', 'sent', 50000)];
   const K = [S({ id: 's-c0', name: '샘플 플래티넘 카드', fee: 30000, renewMonth: (+t.slice(5, 7) % 12) + 1, memo: '주유·통신 할인' }, 10), S({ id: 's-c1', name: '샘플 체크카드', fee: 0, renewMonth: '', memo: '' }, 11), S({ id: 's-c2', name: '샘플 마일리지 카드', fee: 120000, renewMonth: ((+t.slice(5, 7) + 5) % 12) + 1, memo: '' }, 12)];
@@ -224,11 +241,14 @@ async function addSample() {
   const M = [S({ id: 's-m0', date: d(-2), title: '부모님 선물 아이디어', body: '안마기는 이미 있음.\n건강검진권이나 여행 상품권이 좋을 듯.\n예산 30만원 안쪽', tags: ['선물', '가족'], personId: 's-p3', pinned: true }, 1),
     S({ id: 's-m1', date: d(-15), title: '이사 준비 체크', body: '인터넷 이전 신청\n도시가스 전출\n관리비 정산\n우편물 주소 변경', tags: ['할일'], personId: '', pinned: false }, 2),
     S({ id: 's-m2', date: d(-33), title: '', body: '하늘이네 집들이 때 디퓨저 반응 좋았음. 다음에도 향 계열로.', tags: ['선물'], personId: 's-p0', pinned: false }, 3)];
-  const merged = { people: [...D.people.filter(r => !r.sample), ...P], events: [...D.events.filter(r => !r.sample), ...E], items: [...D.items.filter(r => !r.sample), ...I], cards: [...D.cards.filter(r => !r.sample), ...K], memos: [...D.memos.filter(r => !r.sample), ...M] };
+  // 같은 id의 내 기록(내 기록이 쓰고 있어 남겨 둔 샘플 사람 등)이 있으면 샘플로 덮어쓰지 않는다
+  const mix = (st, arr) => { const mine = D[st].filter(r => !r.sample), ids = new Set(mine.map(r => r.id)); return [...mine, ...arr.filter(r => !ids.has(r.id))]; };
+  const merged = { people: mix('people', P), events: mix('events', E), items: mix('items', I), cards: mix('cards', K), memos: mix('memos', M) };
   try { await replaceAll(merged); } catch (e) { toast('샘플을 넣지 못했어요.'); return; }
   render(); toast('샘플 기록을 넣었어요. 설정에서 한 번에 지울 수 있어요.');
 }
 async function delSample() {
+  await freshen();
   const kept = {}; STORES.forEach(s => kept[s] = D[s].filter(r => !r.sample));
   // 내가 만든 기록이 샘플 사람·카드를 가리키면 그 샘플은 남긴다(기록이 깨지지 않게)
   const usedP = new Set([...kept.events, ...kept.memos].map(r => r.personId).filter(Boolean));
@@ -245,7 +265,7 @@ const TITLES = { home: '라이프 기록', records: '기록', people: '사람', 
 function render() {
   const al = getAlerts(), due = backupDue(), n = al.length + (due ? 1 : 0);
   lastRenderDay = todayStr();
-  $('#tabs').innerHTML = TABS.map(([k, label, icn]) => `<button type="button" data-act="tab" data-k="${k}"${k === ui.tab ? ' aria-current="page"' : ''}><span class="pill">${ic(icn)}</span>${label}${k === 'home' && n ? `<span class="dot" aria-label="챙길 일 ${n}건">${n > 99 ? '99+' : n}</span>` : ''}</button>`).join('');
+  $('#tabs').innerHTML = TABS.map(([k, label, icn]) => `<button type="button" data-act="tab" data-k="${k}"${k === ui.tab ? ' aria-current="page"' : ''}><span class="pill">${ic(icn)}</span>${label}${k === 'home' && n ? `<span class="dot"><span aria-hidden="true">${n > 99 ? '99+' : n}</span><span class="sr">챙길 일 ${n}건</span></span>` : ''}</button>`).join('');
   $('#title').textContent = TITLES[ui.tab];
   $('#acts').innerHTML = (ui.tab === 'home' ? `<button type="button" class="iconbtn" data-act="tab" data-k="search" aria-label="검색">${ic('search')}</button>` : '') + (META.lock && canCrypto() ? `<button type="button" class="iconbtn" data-act="lock-now" aria-label="지금 잠그기">${ic('lock')}</button>` : '');
   const hasSample = ui.tab === 'home' && STORES.some(s => D[s].some(r => r.sample));
@@ -261,6 +281,7 @@ function render() {
   const fab = $('#fab'), fabType = ui.tab === 'people' ? 'person' : ui.tab === 'records' ? ui.seg : '';
   fab.hidden = !fabType || !D[REG[fabType || 'event'].store].length; // 비어 있을 때는 빈 화면의 큰 버튼이 대신한다
   if (fabType) fab.innerHTML = `${ic('plus')}${REG[fabType].label} 추가`;
+  document.body.classList.toggle('has-fab', !fab.hidden);
   if (ui.tab === 'search') renderSearchResults();
   if (navigator.setAppBadge) { (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } // 홈 화면 아이콘 배지
 }
@@ -308,11 +329,12 @@ Object.assign(actions, {
   'lock-now': () => showLock(),
   install: async () => { if (!installEvt) return; installEvt.prompt(); try { await installEvt.userChoice; } catch (e) { /* 무시 */ } installEvt = null; render(); },
   'sample-add': addSample,
-  'sample-del': async () => { if (await ask({ title: '샘플 기록 지우기', html: '둘러보기용 가짜 기록만 지워요. 직접 입력한 기록은 그대로 남아요.', ok: '샘플 지우기' })) delSample(); },
+  'sample-del': async () => { if (await ask({ title: '샘플 기록 지우기', html: '둘러보기용 예시 기록만 지워요. 직접 입력한 기록은 그대로 남아요.', ok: '샘플 지우기' })) delSample(); },
   wipe: async () => {
     if (!await ask({ title: '모든 기록 삭제', html: '경조사·물품·카드·메모·사람 기록이 <b>전부 지워지고 되돌릴 수 없어요.</b><br>먼저 백업 파일을 내려받으셨나요?', ok: '모두 삭제', danger: true, word: '삭제' })) return;
-    try { await replaceAll({}); } catch (e) { toast('삭제에 실패했어요.'); return; }
-    await setMeta('lastBackup', ''); await setMeta('recent', []); render(); toast('모두 삭제했어요.');
+    try { await replaceAll({}, true); } catch (e) { toast('삭제에 실패했어요.'); return; }
+    for (const k of ['recent', 'createdAt', 'snoozeUntil', 'lastBackup']) await setMeta(k, null);
+    render(); toast('모두 삭제했어요.');
   },
   reload: () => location.reload()
 });
@@ -333,6 +355,7 @@ document.addEventListener('change', e => {
   if (t.id === 'fin-file' && t.files[0]) { importFinance(t.files[0]); t.value = ''; }
   if (t.id === 'backup-file' && t.files[0]) { importBackup(t.files[0]); t.value = ''; }
 });
+addEventListener('scroll', () => $('.appbar').classList.toggle('scrolled', scrollY > 4), { passive: true });
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (ui.tab === 'settings' && !sheets.length) render(); });
 window.addEventListener('appinstalled', () => { installEvt = null; if (ui.tab === 'settings' && !sheets.length) render(); });
 
@@ -340,23 +363,30 @@ window.addEventListener('appinstalled', () => { installEvt = null; if (ui.tab ==
    시작
    ============================================================ */
 (async function init() {
+  { const st = history.state || {}; for (let n = (st.sheet || 0) + (st.viewer ? 1 : 0) + (st.dialog || 0); n > 0; n--) goBack(); }
   await loadAll();
   if (META.theme) applyTheme(META.theme);
   // 바로가기·공유로 열린 경우: ?add=event|item|memo|card, ?tab=search&q=…, 다른 앱에서 공유한 글(?title&text&url) → 메모
   let pending = null;
   try {
     const qs = new URLSearchParams(location.search), add = qs.get('add'), shared = [qs.get('text'), qs.get('url')].filter(Boolean).join('\n');
-    if (TITLES[qs.get('tab')]) ui.tab = qs.get('tab');
+    if (Object.hasOwn(TITLES, qs.get('tab') || '')) ui.tab = qs.get('tab');
     if (qs.get('q')) { ui.tab = 'search'; ui.sq = qs.get('q').slice(0, 200); }
     if (add && SEGS.includes(add)) pending = () => openForm(add);
     else if (shared || qs.get('title')) pending = () => openForm('memo', null, { title: (qs.get('title') || '').slice(0, 200), body: shared.slice(0, 20000) });
     if (location.search) history.replaceState(null, '', location.pathname);
   } catch (e) { /* 주소 해석 실패는 무시 */ }
-  render();
-  if (META.lock && canCrypto()) { afterUnlock = pending; showLock(); } else if (pending) pending();
+  // 잠금을 먼저 건 다음에 화면을 그린다 (그리다 오류가 나도 잠금이 빠지지 않게)
+  const locked = META.lock && canCrypto();
+  if (locked) { afterUnlock = pending; showLock(); }
+  try { render(); }
+  catch (e) { ui.tab = 'settings'; storageProblem = '화면을 그리는 중 문제가 생겼어요. 설정에서 백업을 내려받은 뒤 기록을 확인해 주세요.'; try { render(); } catch (e2) { /* 설정 화면도 못 그리면 틀만 남긴다 */ } }
+  if (locked) $$('.app,.tabbar,.fab').forEach(n => n.setAttribute('inert', ''));
+  else if (pending) pending();
 
   // 다른 탭에서 바뀐 내용 반영 (작성 중인 폼이 있으면 건드리지 않는다)
-  if (bc) bc.onmessage = async () => { if (!idb || sheets.some(s => s.dirty)) return; try { await readAll(); } catch (e) { return; } if (META.theme) applyTheme(META.theme); render(); if (!(scrimEl && $('#f', scrimEl))) refreshSheet(); }; // 열려 있는 입력 폼은 다시 그리지 않는다
+  if (bc) bc.onmessage = async () => { if (!idb) return; if (sheets.some(s => s.dirty)) { stale = true; return; } // 작성 중이면 표시만 해 두고, 폼을 닫을 때 읽어 온다
+    try { await readAll(); } catch (e) { return; } if (META.theme) applyTheme(META.theme); render(); if (!(scrimEl && $('#f', scrimEl))) refreshSheet(); }; // 열려 있는 입력 폼은 다시 그리지 않는다
 
   // 오프라인 사용 준비 (서비스 워커)
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
