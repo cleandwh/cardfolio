@@ -188,7 +188,7 @@ function viewSettings() {
       ${canCrypto() ? act('backup-enc', 'lock', '암호를 걸어 내려받기', '암호를 모르면 열 수 없는 파일로 저장해요.') : ''}
       ${act('backup-in', 'up', '백업 파일에서 가져오기', '합치기 또는 덮어쓰기를 고를 수 있어요.')}
       ${act('csv-out', 'file', '엑셀용 파일로 내보내기', '경조사·물품 목록을 CSV로 저장해요.')}
-    </div><input type="file" id="backup-file" accept=".json,application/json" hidden>
+    </div>
     <p class="note">백업 파일에는 개인 정보가 들어 있어요. 공개된 곳에 올리지 마세요.</p>
 
     <div class="sec"><h2>화면</h2></div>
@@ -202,12 +202,12 @@ function viewSettings() {
 
     <div class="sec"><h2>가져오기</h2></div>
     <div class="list">${act('fin-in', 'card', '재무 대시보드에서 카드 가져오기', '재무 대시보드 백업 파일의 결제수단을 카드 후보로 보여줘요.')}</div>
-    <input type="file" id="fin-file" accept=".json,application/json" hidden>
 
     <div class="sec"><h2>앱</h2></div>
     <div class="list">
       <div class="kv"><span class="k">오프라인 사용<small>인터넷이 없어도 앱이 열려요.</small></span><span class="v">${swReady ? '<span class="badge ok">준비됨</span>' : swFail ? `<span class="badge">${esc(swFail)}</span>` : '<span class="badge warn">준비 중</span>'}</span></div>
       <div class="kv"><span class="k">홈 화면 설치<small>${isStandalone() ? '앱으로 실행 중이에요.' : 'Chrome 메뉴(⋮) → 홈 화면에 추가를 누르면 앱처럼 쓸 수 있어요.'}</small></span><span class="v">${isStandalone() ? '<span class="badge ok">설치됨</span>' : installEvt ? '<button class="btn tonal sm" data-act="install">설치</button>' : '<span class="badge">아직</span>'}</span></div>
+      <a class="row" href="widget.html" style="text-decoration:none;color:inherit"><span class="kic">${ic('box')}</span><span class="main"><span class="t"><span>챙길 일 위젯</span></span><small>챙길 일만 크게 보여 주는 화면이에요. 열어서 Chrome 메뉴 → 홈 화면에 추가를 누르면 바로가기가 생겨요.</small></span>${ic('chev', 'sm chev')}</a>
       <div class="kv"><span class="k">저장 공간<small>${persisted === true ? '브라우저가 임의로 지우지 않도록 보호되고 있어요.' : '사진이 많을수록 늘어나요.'}</small></span><span class="v">${storageEst ? fmtBytes(storageEst.usage || 0) : '—'}</span></div>
       <div class="kv"><span class="k">버전</span><span class="v">${APP_VERSION}</span></div>
     </div>

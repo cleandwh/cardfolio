@@ -21,7 +21,8 @@
     { "name": "경조사 추가", "short_name": "경조사", "url": "./?add=event", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
     { "name": "물품 추가", "short_name": "물품", "url": "./?add=item", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
     { "name": "메모 추가", "short_name": "메모", "url": "./?add=memo", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
-    { "name": "검색", "short_name": "검색", "url": "./?tab=search", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+    { "name": "검색", "short_name": "검색", "url": "./?tab=search", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "챙길 일 위젯", "short_name": "위젯", "url": "./widget.html", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
   ],
   "share_target": { "action": "./", "method": "GET", "params": { "title": "title", "text": "text", "url": "url" } }
 }

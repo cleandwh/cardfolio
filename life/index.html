@@ -27,6 +27,9 @@
 <button class="fab" id="fab" data-act="fab" hidden></button>
 <nav class="tabbar" aria-label="주 메뉴"><div class="in" id="tabs"></div></nav>
 <div id="toasts" aria-live="polite" aria-atomic="true"></div>
+<!-- 파일 고르기 입력은 화면이 다시 그려져도 사라지지 않게 여기 고정해 둔다 -->
+<input type="file" id="backup-file" accept=".json,application/json" hidden>
+<input type="file" id="fin-file" accept=".json,application/json" hidden>
 <noscript><p style="padding:24px">이 앱은 자바스크립트가 켜져 있어야 동작해요.</p></noscript>
 <!-- core: 계산·검색(화면 없음) → store: 저장·공통 UI → records: 기록 종류별 목록·폼 → views: 화면 → main: 백업·잠금·시작 -->
 <script src="core.js"></script>

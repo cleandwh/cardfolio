@@ -164,12 +164,20 @@ function toast(msg, o = {}) {
 
 /* ---------- 바닥 시트 (겹쳐 열 수 있음: 사람 상세 → 경조사 추가 → 닫으면 사람 상세로) ---------- */
 const sheets = []; // { build: () => ({ title, body, footer, mount }), dirty }
-let scrimEl = null, lastFocus = null, skipPop = 0;
+let scrimEl = null, lastFocus = null;
+// 뒤로가기 기록 관리: 우리가 history.back()을 부르면 브라우저는 조금 뒤에 처리한다.
+// 그 사이에 새 시트를 열면 순서가 꼬여 새 시트가 닫혀 버리므로, 처리 중에는 여는 동작을 잠깐 줄 세운다.
+let pendingBack = 0, backTimer = 0; const afterBack = [];
+function goBack() { pendingBack++; history.back(); clearTimeout(backTimer); backTimer = setTimeout(settleBack, 600, true); }
+function settleBack(force) { if (force) pendingBack = 0; if (pendingBack) return; clearTimeout(backTimer); while (afterBack.length && !pendingBack) afterBack.shift()(); }
+const whenSettled = fn => { if (pendingBack) afterBack.push(fn); else fn(); };
 function pushSheet(build) {
-  if (!sheets.length) lastFocus = document.activeElement;
-  sheets.push({ build, dirty: false });
-  history.pushState({ sheet: sheets.length }, '');
-  drawSheet(true);
+  whenSettled(() => {
+    if (!sheets.length) lastFocus = document.activeElement;
+    sheets.push({ build, dirty: false });
+    history.pushState({ sheet: sheets.length }, '');
+    drawSheet(true);
+  });
 }
 function drawSheet(animate) {
   const top = sheets[sheets.length - 1];
@@ -180,7 +188,7 @@ function drawSheet(animate) {
     return;
   }
   const s = top.build();
-  if (!s) { sheets.pop(); skipPop++; history.back(); return drawSheet(false); } // 대상이 사라진 경우(삭제 등)
+  if (!s) { sheets.pop(); goBack(); return drawSheet(false); } // 대상이 사라진 경우(삭제 등)
   if (!scrimEl) {
     scrimEl = document.createElement('div'); scrimEl.className = 'scrim';
     scrimEl.addEventListener('mousedown', e => { if (e.target === scrimEl) closeSheet(); });
@@ -199,12 +207,12 @@ async function closeSheet(force) {
   const top = sheets[sheets.length - 1];
   if (!top) return;
   if (top.dirty && !force && !await ask({ title: '작성 중인 내용을 버릴까요?', html: '저장하지 않은 내용은 사라져요.', ok: '버리기', danger: true, cancel: '계속 작성' })) return;
-  sheets.pop(); skipPop++; history.back(); drawSheet(false);
+  sheets.pop(); goBack(); drawSheet(false);
 }
-function closeAllSheets() { while (sheets.length) { sheets.pop(); skipPop++; history.back(); } drawSheet(false); }
+function closeAllSheets() { while (sheets.length) { sheets.pop(); goBack(); } drawSheet(false); }
 const refreshSheet = () => { if (sheets.length) drawSheet(false); };
 window.addEventListener('popstate', () => {
-  if (skipPop) { skipPop--; return; }
+  if (pendingBack) { pendingBack--; settleBack(); return; }
   if (viewerEl) { closeViewer(true); return; }
   const top = sheets[sheets.length - 1];
   if (!top) return;
@@ -271,9 +279,9 @@ function openViewer(src) {
   let last = 0; img.addEventListener('touchend', () => { const t = Date.now(); if (t - last < 300) img.classList.toggle('zoom'); last = t; });
   $('[data-a=close]', viewerEl).addEventListener('click', () => closeViewer());
   document.body.appendChild(viewerEl);
-  history.pushState({ viewer: 1 }, '');
+  whenSettled(() => history.pushState({ viewer: 1 }, ''));
 }
-function closeViewer(fromPop) { if (!viewerEl) return; viewerEl.remove(); viewerEl = null; if (!fromPop) { skipPop++; history.back(); } }
+function closeViewer(fromPop) { if (!viewerEl) return; viewerEl.remove(); viewerEl = null; if (!fromPop) { goBack(); } }
 
 /* ---------- 입력 도우미 ---------- */
 // 폼 필드 한 칸: 이름표 + 입력 + 안내/오류 문구 자리
