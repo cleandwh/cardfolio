@@ -312,7 +312,7 @@ function heroHtml(o) {
   return `<div class="card hero">
     <div class="label">${saving ? `${o.trm}개월 동안 모으면 받는 이자` : `${o.trm}개월 맡기면 받는 이자`} (세금 떼고)</div>
     <div class="big">${C.won(x.res.net)}<small>원</small></div>
-    <div class="rate">연 ${C.pct(x.rate)} · ${typeWord(x.op)}${st.rate === 'r2' ? ' · 우대 충족 시' : ''}</div>
+    <div class="rate">연 ${C.pct(x.rate)} · ${esc(typeWord(x.op))}${st.rate === 'r2' ? ' · 우대 충족 시' : ''}</div>
     ${diff != null ? `<div class="delta ${diff >= 0 ? 'up' : 'down'}">지금 금리(${esc(st.myRate)}%)보다 ${diff >= 0 ? '+' : '−'}${C.won(Math.abs(diff))}원</div>` : ''}
     <div class="name">${esc(x.p.co)} <span>${esc(x.p.name)}</span></div>
     <div class="meta">${maturity.getFullYear()}년 ${maturity.getMonth() + 1}월 ${maturity.getDate()}일 만기 · 받는 돈 ${C.won(x.res.payout)}원</div>
@@ -329,9 +329,10 @@ function splitHtml(o, x) {
   const sp = C.splitPlan(data[st.kind], o);
   if (!sp) return `<div class="note" style="color:var(--warn)">원금+이자가 예금자보호 한도(1억원)를 넘어요. 여러 금융사에 나눠 맡기면 전액 보호돼요.</div>`;
   return `<div class="note split"><b>나눠 맡기면 전액 보호돼요</b> <span class="muted">(금융사별 원금+이자 1억원 이하)</span>
-    <ul>${sp.plan.map(y => `<li><span>${esc(y.p.co)} <span class="muted">연 ${C.pct(y.rate)}</span></span><b class="num">${C.korWon(y.amount)}</b></li>`).join('')}</ul>
+    <ul>${sp.plan.map(y => `<li><span>${esc(y.p.co)} <span class="muted">${esc(y.p.name)} · 연 ${C.pct(y.rate)}</span></span><b class="num">${C.korWon(y.amount)}</b></li>`).join('')}</ul>
     <div class="kv" style="border:0;padding-bottom:0"><span>나눠 맡길 때 세후 이자 합계</span><span><b>${C.won(sp.net)}원</b>${sp.net !== x.res.net ? `<br><span class="${sp.net > x.res.net ? 'up' : 'muted'}">한 곳에 맡길 때보다 ${sp.net > x.res.net ? '+' : '−'}${C.won(Math.abs(sp.net - x.res.net))}원</span>` : ''}</span></div>
-    ${sp.left > 0 ? `<div style="color:var(--warn)">남는 ${C.korWon(sp.left)}은 조건에 맞는 금융사가 부족해 배분하지 못했어요.</div>` : ''}</div>`;
+    ${sp.left > 0 ? `<div style="color:var(--warn)">남는 ${C.korWon(sp.left)}은 조건에 맞는 금융사가 부족해 배분하지 못했어요.</div>` : ''}
+    ${sp.dust > 0 ? `<div class="muted">10만원 미만 ${C.won(sp.dust)}원은 계산에서 뺐어요.</div>` : ''}</div>`;
 }
 
 /* ---------- 기간 비교 ---------- */
@@ -464,7 +465,7 @@ document.addEventListener('click', e => {
     if (fav[k]) delete fav[k]; else fav[k] = { r1: C.termMaxR1(x.p, st.trm), trm: st.trm, at: C.ymd(new Date()) };
     C.saveFav(store, fav);
     t.setAttribute('aria-pressed', !!fav[k]); t.setAttribute('aria-label', `${x.p.co} ${x.p.name} 찜${fav[k] ? ' 해제' : '하기'}`);
-    if (st.favOnly) render();
+    if (st.favOnly) { render(); ($('#list .star-btn') || $('[data-f=favOnly]')).focus(); }
     toast(fav[k] ? '찜했어요. 기본금리가 바뀌면 표시해 드려요.' : '찜을 해제했어요.'); return;
   }
   if (act === 'ics') downloadIcs(x);
@@ -476,24 +477,34 @@ document.addEventListener('keydown', e => {
   const g = [...r.parentElement.querySelectorAll('[role=radio]')], n = g[(g.indexOf(r) + dir + g.length) % g.length];
   e.preventDefault(); n.click(); (n.dataset.trm ? document.querySelector(`[data-trm="${n.dataset.trm}"]`) : document.querySelector(`#${r.parentElement.id} [data-v="${n.dataset.v}"]`))?.focus();
 });
+let amtPrev = '';
+$('#amt').addEventListener('focus', e => { amtPrev = e.target.value; });
 $('#amt').addEventListener('input', e => {
-  const el = e.target, fromEnd = el.value.length - el.selectionStart;
-  st.amt[st.kind] = C.parseAmount(el.value); save();
+  const el = e.target; let raw = el.value, pos = el.selectionStart;
+  // 쉼표 바로 뒤에서 지우면 쉼표만 지워졌다가 다시 생기므로, 그 앞 숫자를 지운다
+  if (e.inputType === 'deleteContentBackward' && amtPrev[pos] === ',' && raw.replace(/\D/g, '') === amtPrev.replace(/\D/g, '')) { raw = raw.slice(0, pos - 1) + raw.slice(pos); pos -= 1; }
+  const digitsBefore = raw.slice(0, pos).replace(/\D/g, '').length;
+  st.amt[st.kind] = C.parseAmount(raw); save();
   el.value = st.amt[st.kind] ? C.won(st.amt[st.kind]) : '';
-  const p = Math.max(0, el.value.length - fromEnd); el.setSelectionRange(p, p);
+  let p = 0, seen = 0; while (p < el.value.length && seen < digitsBefore) { if (/\d/.test(el.value[p])) seen++; p++; }
+  el.setSelectionRange(p, p); amtPrev = el.value;
   if (data) render();
 });
 $('#amt').addEventListener('blur', () => { if (!st.amt[st.kind]) { st.amt[st.kind] = C.DEFAULTS.amt[st.kind]; save(); render(); } });
 $('#tax').addEventListener('change', e => { st.tax = +e.target.value; save(); render(); });
 $('#rate').addEventListener('change', e => { st.rate = e.target.value; save(); render(); });
 $('#sort').addEventListener('change', e => { st.sort = e.target.value; save(); render(); });
-$('#my').addEventListener('input', e => { st.myRate = e.target.value.replace(/[^\d.]/g, ''); save(); if (data) $('#hero').innerHTML = heroHtml(opts()); syncSummary(); });
+$('#my').addEventListener('input', e => {
+  let v = e.target.value.replace(/,/g, '.').replace(/[^\d.]/g, ''); const i = v.indexOf('.'); if (i >= 0) v = v.slice(0, i + 1) + v.slice(i + 1).replace(/\./g, '');
+  if (v !== e.target.value) e.target.value = v;
+  st.myRate = v; save(); if (data) $('#hero').innerHTML = heroHtml(opts()); syncSummary(); });
 let qT; $('#q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => { st.q = e.target.value; shown = 20; save(); render(); }, 150); });
 
 async function share() {
   if (!data) return;
-  const pick = C.pickTop(data[st.kind], opts()); const list = C.rankProducts(data[st.kind], { ...opts(), sort: 'net', q: '', fav: null, open: true });
-  const text = C.shareText(list.length ? list : (pick.top ? [pick.top] : []), opts(), asOfText());
+  const pick = C.pickTop(data[st.kind], opts()).top; if (!pick) return;
+  const rest = C.rankProducts(data[st.kind], { ...opts(), sort: 'net', q: '', fav: null, open: true }).filter(y => !y.capped && C.productKey(y.p) !== C.productKey(pick.p));
+  const text = C.shareText([pick, ...rest], opts(), asOfText());
   try {
     if (navigator.share) { await navigator.share({ title: '금리 비교', text }); return; }
     await navigator.clipboard.writeText(text); toast('결과를 복사했어요. 카톡에 붙여 넣으세요.');
@@ -513,9 +524,11 @@ function showProblem(kind) {
       <div class="muted" style="font-size:var(--t-sm);margin-top:4px">${kind === 'offline' ? '연결한 뒤 한 번 열면, 다음부터는 오프라인에서도 마지막 금리를 볼 수 있어요.' : '잠시 뒤 다시 시도해 주세요.'}</div>
       <button class="btn pri" data-act="retry" style="margin-top:var(--s-3)">다시 시도</button></div>`;
 }
+let fromCache = false;
 async function getJson(name) {
   const r = await fetch(name, { cache: 'no-cache' });
   if (!r.ok) { const err = new Error(r.status); err.status = r.status; err.offline = r.headers.get('X-Offline') === '1'; throw err; }
+  if (r.headers.get('X-From-Cache') === '1') fromCache = true; // 서비스 워커가 저장본을 준 경우(오프라인 등)
   return r.json();
 }
 async function load() {
@@ -526,7 +539,8 @@ async function load() {
   try { hist = await getJson('history.json'); } catch (e) { hist = null; }
   const at = new Date(data.updatedAt);
   $('#asof').textContent = `${at.getMonth() + 1}월 ${at.getDate()}일 ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')} 기준 · 상품 ${data.deposit.length + data.saving.length}개`;
-  if (C.isStale(data.updatedAt)) $('#notice').innerHTML = `<div class="banner">금리 정보가 ${Math.floor((Date.now() - at) / 86400000)}일 전 것이에요. ${navigator.onLine ? '자동 수집이 멈췄을 수 있어요.' : '오프라인이라 마지막으로 받은 금리를 보여드려요.'}</div>`;
+  if (fromCache) $('#notice').innerHTML = `<div class="banner">인터넷에 연결되지 않아 마지막으로 받은 금리(${at.getMonth() + 1}월 ${at.getDate()}일)를 보여드려요.</div>`;
+  else if (C.isStale(data.updatedAt)) $('#notice').innerHTML = `<div class="banner">금리 정보가 ${Math.floor((Date.now() - at) / 86400000)}일 전 것이에요. ${navigator.onLine ? '자동 수집이 멈췄을 수 있어요.' : '오프라인이라 마지막으로 받은 금리를 보여드려요.'}</div>`;
   render();
 }
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});

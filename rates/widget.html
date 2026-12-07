@@ -58,7 +58,7 @@ li .m{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;fo
 @container (min-width: 560px) and (min-height: 200px){
   .body{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:28px;flex:1;min-height:0;align-items:center}
   .hero .v{font-size:clamp(36px,8cqw,72px)} .hero .r{font-size:18px} .hero .r em{font-size:22px} .hero .d{font-size:15px}
-  ol{margin:0;border-top:0;border-left:1px solid var(--line);padding:0 0 0 24px;gap:14px;justify-content:center;align-self:stretch}
+  ol{margin:0;border-top:0;border-left:1px solid var(--line);padding:0 0 0 24px;gap:14px;justify-content:safe center;align-self:stretch}
   li{font-size:16px} li .m{font-size:14px}
 }
 @container (max-height: 120px){ .hero .d, .hero .lb{display:none} }
@@ -90,7 +90,7 @@ function settings() {
 let last = null; // 마지막으로 성공한 데이터: 새로고침이 실패해도 화면을 비우지 않음
 async function draw() {
   let data = last, failed = false;
-  try { const r = await fetch('data.json', { cache: 'no-cache' }); if (!r.ok) throw r.status; data = last = await r.json(); }
+  try { const r = await fetch('data.json', { cache: 'no-cache' }); if (!r.ok) throw r.status; data = last = await r.json(); if (r.headers.get('X-From-Cache') === '1') failed = true; }
   catch (e) { failed = true; }
   if (!data || !Array.isArray(data.deposit)) { w.innerHTML = `<div class="msg">${failed ? '금리 정보를 불러오지 못했어요' : '불러오는 중…'}<br><small>눌러서 다시 열기</small></div>`; return; }
   const s = settings(), o = C.toOptions(s, {}), pick = C.pickTop(data[s.kind], o), x = pick.top;
@@ -112,9 +112,10 @@ async function draw() {
 function fit() {
   const ol = w.querySelector('ol'); if (!ol) return;
   ol.hidden = false; const items = [...ol.children]; items.forEach(li => { li.hidden = false; });
-  const bottom = ol.getBoundingClientRect().bottom + 1;
-  items.forEach(li => { if (li.getBoundingClientRect().bottom > bottom) li.hidden = true; });
-  if (!items.some(li => !li.hidden)) ol.hidden = true; // 한 줄도 안 들어가면 구분선까지 숨김
+  if (getComputedStyle(ol).display === 'none') return; // 작은 위젯: 목록 자체를 안 씀
+  const vis = items.slice();
+  while (vis.length && ol.scrollHeight > ol.clientHeight) vis.pop().hidden = true; // 넘치는 동안 아래 줄부터 숨김
+  if (!vis.length) ol.hidden = true; // 한 줄도 안 들어가면 구분선까지 숨김
 }
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 draw().then(fit);
