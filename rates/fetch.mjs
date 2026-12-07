@@ -1,12 +1,13 @@
 // 금융감독원 금융상품한눈에 오픈API에서 정기예금·적금 금리를 모아 rates/data.json으로 저장.
 // 실행: FSS_API_KEY=인증키 node rates/fetch.mjs   (Node.js 18 이상, 추가 설치 없음)
 // 실패하면 기존 data.json을 그대로 두고 종료 코드 1로 끝냄.
-import { writeFileSync, renameSync } from 'node:fs';
+import { writeFileSync, renameSync, readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const KEY = process.env.FSS_API_KEY;
 const BASE = process.env.FSS_BASE || 'https://finlife.fss.or.kr/finlifeapi'; // 테스트 때만 바꿈
 const OUT = fileURLToPath(new URL('./data.json', import.meta.url));
+const HIST = fileURLToPath(new URL('./history.json', import.meta.url)); // 날짜별 최고금리 (추이 그래프용)
 const KINDS = { deposit: 'depositProductsSearch.json', saving: 'savingProductsSearch.json' };
 const GROUPS = { '020000': '은행', '030300': '저축은행' };
 
@@ -61,6 +62,25 @@ async function collect(kind, grp) {
   return [...byKey.values()].filter(p => p.opts.length);
 }
 
+function writeAtomic(file, text) { writeFileSync(file + '.tmp', text); renameSync(file + '.tmp', file); }
+/* 오늘(한국 날짜) 금융권·기간별 최고 기본금리(r1)·최고 우대금리(r2)를 history.json에 추가. 같은 날 다시 돌면 덮어씀, 최대 2년 보관 */
+function appendHistory(data) {
+  let hist = { days: [] };
+  try { if (existsSync(HIST)) { const h = JSON.parse(readFileSync(HIST, 'utf8')); if (Array.isArray(h.days)) hist = h; } } catch (e) { console.error('history.json을 읽지 못해 새로 만듭니다.'); }
+  const d = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10), day = { d };
+  for (const kind of ['deposit', 'saving']) {
+    day[kind] = {};
+    for (const p of data[kind]) for (const o of p.opts) {
+      const g = (day[kind][p.grp] ||= {}), t = (g[o.trm] ||= { r1: null, r2: null });
+      if (o.r1 != null && (t.r1 == null || o.r1 > t.r1)) t.r1 = o.r1;
+      const r2 = o.r2 ?? o.r1;
+      if (r2 != null && (t.r2 == null || r2 > t.r2)) t.r2 = r2;
+    }
+  }
+  hist.days = hist.days.filter(x => x.d !== d).concat(day).sort((a, b) => a.d.localeCompare(b.d)).slice(-730);
+  return hist;
+}
+
 try {
   const data = { updatedAt: new Date().toISOString(), source: '금융감독원 금융상품한눈에', deposit: [], saving: [] };
   for (const kind of Object.keys(KINDS)) for (const grp of Object.keys(GROUPS)) {
@@ -69,8 +89,8 @@ try {
     data[kind].push(...list);
   }
   if (!data.deposit.length || !data.saving.length) throw new Error('수집된 상품이 0개 — 기존 파일을 유지합니다.');
-  writeFileSync(OUT + '.tmp', JSON.stringify(data));
-  renameSync(OUT + '.tmp', OUT);
+  writeAtomic(OUT, JSON.stringify(data));
+  writeAtomic(HIST, JSON.stringify(appendHistory(data)));
   console.log(`저장 완료: 예금 ${data.deposit.length}개 · 적금 ${data.saving.length}개`);
 } catch (e) {
   console.error('수집 실패:', e.message);

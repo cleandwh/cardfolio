@@ -1,0 +1,107 @@
+// 금리 비교 자동 테스트 — 실행: node rates/test.mjs  (추가 설치 없음, 실제 금감원 API·인증키 불필요)
+// 1) core.js 계산·정렬·포맷  2) fetch.mjs를 가짜 API(같은 응답 형식)로 실행: 여러 페이지·이력·오류 시 기존 파일 유지
+import { createRequire } from 'node:module';
+import { mkdtempSync, copyFileSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import http from 'node:http';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const C = createRequire(import.meta.url)(join(here, 'core.js'));
+let fails = 0, count = 0;
+const ok = (name, cond, detail) => { count++; if (!cond) fails++; console.log(`${cond ? '  ✓' : '  ✗'} ${name}${!cond && detail !== undefined ? ' → ' + JSON.stringify(detail) : ''}`); };
+
+console.log('계산');
+ok('예금 1천만·연3%·12개월 단리 세전 300,000원', C.grossInterest('deposit', '단리', 1e7, 3, 12) === 300000);
+ok('예금 월복리 304,160원', C.grossInterest('deposit', '복리', 1e7, 3, 12) === 304160, C.grossInterest('deposit', '복리', 1e7, 3, 12));
+ok('적금 월50만·연4%·12개월 단리 세전 130,000원', C.grossInterest('saving', '단리', 5e5, 4, 12) === 130000);
+ok('적금 월복리 131,602원', C.grossInterest('saving', '복리', 5e5, 4, 12) === 131602, C.grossInterest('saving', '복리', 5e5, 4, 12));
+const t = C.afterTax('saving', '단리', 5e5, 4, 12, 0.154);
+ok('세금 20,020 / 세후 109,980 / 수령 6,109,980', t.tax === 20020 && t.net === 109980 && t.payout === 6109980, t);
+ok('세금우대 9.5%', C.afterTax('deposit', '단리', 1e7, 3, 12, 0.095).tax === 28500);
+ok('잘못된 입력은 0', C.grossInterest('deposit', '단리', 0, 3, 12) === 0 && C.grossInterest('deposit', '단리', 1e7, -1, 12) === 0);
+ok('예금자보호 1억 초과 판정', C.overProtection(C.afterTax('deposit', '단리', 99e6, 3, 12, 0.154)) && !C.overProtection(C.afterTax('deposit', '단리', 9e7, 3, 12, 0.154)));
+
+console.log('정렬·필터');
+const P = [
+  { grp: '은행', co: 'A은행', code: 'a', name: 'A예금', deny: '1', joinWay: '인터넷,스마트폰', opts: [{ trm: 12, type: '단리', r1: 3, r2: 3.5 }, { trm: 12, type: '복리', r1: 3, r2: null }, { trm: 6, type: '단리', r1: 2.8, r2: 2.8 }] },
+  { grp: '저축은행', co: 'B저축', code: 'b', name: 'B예금', deny: '2', joinWay: '영업점', opts: [{ trm: 12, type: '단리', r1: 3.4, r2: 3.4 }] },
+  { grp: '은행', co: 'C은행', code: 'c', name: 'C예금', deny: '1', joinWay: '영업점', opts: [{ trm: 6, type: '단리', r1: 9, r2: 9 }] }
+];
+const base = { kind: 'deposit', amount: 1e7, trm: 12, tax: 0.154, rateKey: 'r1', sort: 'net', groups: ['은행', '저축은행'], open: false, online: false, q: '', fav: null };
+const names = o => C.rankProducts(P, { ...base, ...o }).map(x => x.p.co).join();
+ok('세후 이자순: B > A, 기간 다른 C 제외', names({}) === 'B저축,A은행', names({}));
+ok('상품 안에서 더 유리한 복리 옵션 선택', C.rankProducts(P, base)[1].op.type === '복리');
+ok('우대금리 기준이면 A(3.5%) 1위', names({ rateKey: 'r2' }).startsWith('A은행'));
+ok('최고금리순 정렬', names({ sort: 'r2' }).startsWith('A은행'));
+ok('누구나 가입만', names({ open: true }) === 'A은행');
+ok('비대면만', names({ online: true }) === 'A은행');
+ok('은행만', names({ groups: ['은행'] }) === 'A은행');
+ok('검색', names({ q: 'b저' }) === 'B저축');
+ok('찜만', names({ fav: { 'A은행|a': {} } }) === 'A은행');
+const bt = C.bestByTerm(P, base);
+ok('기간별 1위: 6개월 C(9%), 24개월 없음', bt[0].top.p.co === 'C은행' && bt[2].top === null, bt.map(b => b.top && b.top.p.co));
+ok('내 금리 비교', C.myInterest(base, '2.5').net === 211500 && C.myInterest(base, '') === null);
+
+console.log('포맷·기타');
+ok('korWon', C.korWon(12345000) === '1,234만 5,000원' && C.korWon(1e8) === '1억원' && C.korWon(150000000) === '1억 5,000만원', [C.korWon(12345000), C.korWon(1e8)]);
+ok('parseAmount', C.parseAmount('10,000,000원') === 1e7 && C.parseAmount('') === 0);
+ok('pct', C.pct(3) === '3%' && C.pct(3.45) === '3.45%' && C.pct(3.10) === '3.1%' && C.pct(null) === '-');
+ok('addMonths 말일 보정', C.ymd(C.addMonths(new Date(2026, 0, 31), 1)) === '2026-02-28');
+const ics = C.buildIcs({ title: '[만기] A은행, 예금; 테스트', date: new Date(2027, 11, 7), note: '줄1\n줄2', stamp: new Date(Date.UTC(2026, 11, 7)) });
+ok('ics: 종일 일정·7일 전 알림·특수문자 이스케이프', ics.includes('DTSTART;VALUE=DATE:20271207') && ics.includes('DTEND;VALUE=DATE:20271208') && ics.includes('TRIGGER:-P7D') && ics.includes('A은행\\, 예금\\; 테스트') && ics.includes('줄1\\n줄2') && ics.split('\r\n').length > 10);
+const mem = (() => { const m = {}; return { getItem: k => m[k] ?? null, setItem: (k, v) => { m[k] = String(v); } }; })();
+ok('설정 기본값', C.loadSettings(mem).trm === 12 && C.loadSettings(mem).amt.deposit === 1e7);
+mem.setItem('rates.v1', JSON.stringify({ trm: 99, tax: 'x', kind: 'zzz', amt: { deposit: '5,000' } }));
+ok('잘못된 저장값은 기본값으로 교정', (s => s.trm === 12 && s.tax === 0.154 && s.kind === 'deposit' && s.amt.deposit === 5000)(C.loadSettings(mem)));
+mem.setItem('rates.v1', '{깨진 JSON');
+ok('깨진 저장값에도 동작', C.loadSettings(mem).kind === 'deposit');
+ok('갱신 지연 판정(3일 초과)', C.isStale(new Date(Date.now() - 4 * 864e5).toISOString()) && !C.isStale(new Date().toISOString()));
+ok('추이 시리즈', C.trendSeries({ days: [{ d: '2026-12-06', deposit: { 은행: { 12: { r1: 3 } } } }, { d: '2026-12-07', deposit: { 은행: { 12: { r1: 3.1 } } } }] }, 'deposit', '은행', 12).map(x => x.v).join() === '3,3.1');
+ok('공유 문구', C.shareText(C.rankProducts(P, base), base, '12월 7일').startsWith('[정기예금 12개월 · 1,000만원] 세후 이자 TOP 2'));
+
+/* ---------- 수집 스크립트: 가짜 API ---------- */
+console.log('수집 스크립트 (가짜 API)');
+const mock = mode => http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), kind = u.pathname.includes('deposit') ? 'D' : 'S', grp = u.searchParams.get('topFinGrpNo'), page = +u.searchParams.get('pageNo');
+  let result;
+  if (u.searchParams.get('auth') !== 'TESTKEY') result = { err_cd: '010', err_msg: '미등록된 인증키입니다.' };
+  else {
+    const maxp = kind === 'D' && grp === '020000' ? 2 : 1, co = `${grp === '020000' ? '테스트은행' : '테스트저축은행'}${page}`, code = `${kind}${grp}${page}`;
+    result = { err_cd: '000', err_msg: '정상', max_page_no: maxp, now_page_no: page,
+      baseList: [{ fin_co_no: 'F' + page, fin_prdt_cd: code, kor_co_nm: co, fin_prdt_nm: '상품' + page, join_way: '인터넷', join_deny: '1', join_member: '개인', spcl_cnd: '없음', mtrt_int: '', etc_note: '', max_limit: null, dcls_month: '202612' }],
+      optionList: [{ fin_co_no: 'F' + page, fin_prdt_cd: code, intr_rate_type: 'S', intr_rate_type_nm: '단리', save_trm: '12', intr_rate: 3 + page / 10, intr_rate2: 3.5 }, { fin_co_no: 'X', fin_prdt_cd: 'orphan', save_trm: '12', intr_rate: 9 }] };
+  }
+  res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ result }));
+});
+const work = mkdtempSync(join(tmpdir(), 'rates-test-'));
+copyFileSync(join(here, 'fetch.mjs'), join(work, 'fetch.mjs'));
+/* 가짜 서버가 같은 프로세스에서 돌기 때문에 비동기로 실행해야 함 */
+const run = env => new Promise(res => execFile(process.execPath, [join(work, 'fetch.mjs')], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8', timeout: 60000 }, (err, stdout, stderr) => res({ status: err ? (err.code ?? 1) : 0, stdout, stderr })));
+const srv = mock(); await new Promise(r => srv.listen(0, r)); const port = srv.address().port, BASE = `http://127.0.0.1:${port}`;
+let r = await run({ FSS_API_KEY: 'TESTKEY', FSS_BASE: BASE });
+ok('정상 수집 종료 코드 0', r.status === 0, r.stderr);
+const data = existsSync(join(work, 'data.json')) ? JSON.parse(readFileSync(join(work, 'data.json'), 'utf8')) : null;
+ok('예금 3개(은행 2페이지 + 저축은행) · 적금 2개', data && data.deposit.length === 3 && data.saving.length === 2, data && [data.deposit.length, data.saving.length]);
+ok('짝 없는 금리 옵션은 버림', data && data.deposit.every(p => p.opts.every(o => o.r1 < 9)));
+const hist = existsSync(join(work, 'history.json')) ? JSON.parse(readFileSync(join(work, 'history.json'), 'utf8')) : null;
+ok('history.json 오늘 1건, 은행 12개월 최고 3.2%', hist && hist.days.length === 1 && hist.days[0].deposit['은행'][12].r1 === 3.2 && hist.days[0].deposit['은행'][12].r2 === 3.5, hist);
+await run({ FSS_API_KEY: 'TESTKEY', FSS_BASE: BASE });
+ok('같은 날 다시 실행해도 이력 1건', JSON.parse(readFileSync(join(work, 'history.json'), 'utf8')).days.length === 1);
+const before = readFileSync(join(work, 'data.json'), 'utf8');
+r = await run({ FSS_API_KEY: 'WRONG', FSS_BASE: BASE });
+ok('잘못된 키: 종료 코드 1 + 오류 코드 표시 + 기존 파일 유지', r.status === 1 && /010/.test(r.stderr) && readFileSync(join(work, 'data.json'), 'utf8') === before, r.stderr);
+r = await run({ FSS_BASE: BASE });
+ok('키 없음: 종료 코드 1', r.status === 1);
+writeFileSync(join(work, 'history.json'), '{깨짐');
+r = await run({ FSS_API_KEY: 'TESTKEY', FSS_BASE: BASE });
+ok('history.json이 깨져 있어도 새로 만들어 계속 수집', r.status === 0 && JSON.parse(readFileSync(join(work, 'history.json'), 'utf8')).days.length === 1, r.stderr);
+const before2 = readFileSync(join(work, 'data.json'), 'utf8');
+srv.close();
+r = await run({ FSS_API_KEY: 'TESTKEY', FSS_BASE: 'http://127.0.0.1:1' });
+ok('접속 불가: 기존 파일 유지 + 국내 기기 안내', r.status === 1 && readFileSync(join(work, 'data.json'), 'utf8') === before2 && /국내/.test(r.stderr), r.stderr);
+
+console.log(`\n${count - fails}/${count} 통과`);
+process.exit(fails ? 1 : 0);

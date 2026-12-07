@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: 테스트
+        run: node rates/test.mjs
       - name: 금리 수집
         env:
           FSS_API_KEY: ${{ secrets.FSS_API_KEY }}
@@ -26,7 +28,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898743+github-actions[bot]@users.noreply.github.com"
-          git add rates/data.json
+          git add rates/data.json rates/history.json
           git diff --cached --quiet && exit 0
           git commit -m "rates: 금리 데이터 갱신 $(TZ=Asia/Seoul date +%F)"
           git push

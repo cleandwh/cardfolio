@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15181c" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>금리 위젯</title>
+<style>
+/* 금리 위젯 — 폰 홈 화면 바로가기 / 노트20 홈 디스플레이 iframe 용.
+   주소 옵션: ?kind=deposit|saving &trm=6|12|24|36 &amt=금액 &n=표시개수 &bg=0(투명 배경) &theme=light|dark
+   크기에 맞춰 자동 배치: 작으면 1위만, 넓으면 TOP 3~5 */
+:root{
+  --bg:#f6f5f2; --panel:#ffffff; --fg:#1d2126; --muted:#6b7079; --line:#e1dfd9; --accent:#2f5d8a; --accent-soft:#e6eef7; --good:#1f6e43; --warn:#8a5408;
+  --font:-apple-system,"Apple SD Gothic Neo","Pretendard","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme=light]){ --bg:#15181c; --panel:#1e2228; --fg:#ecebe6; --muted:#9aa0a8; --line:#2e333a; --accent:#7fa9d6; --accent-soft:#223243; --good:#6fcb93; --warn:#e3b35e; color-scheme:dark }}
+:root[data-theme=dark]{ --bg:#15181c; --panel:#1e2228; --fg:#ecebe6; --muted:#9aa0a8; --line:#2e333a; --accent:#7fa9d6; --accent-soft:#223243; --good:#6fcb93; --warn:#e3b35e; color-scheme:dark }
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);-webkit-text-size-adjust:100%;display:flex}
+body.clear{background:transparent}
+a.w{flex:1;display:flex;flex-direction:column;margin:max(8px,env(safe-area-inset-top,0px)) 8px max(8px,env(safe-area-inset-bottom,0px));padding:14px 16px;border-radius:22px;background:var(--panel);border:1px solid var(--line);color:inherit;text-decoration:none;overflow:hidden;container-type:size;min-height:0}
+a.w:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px;color:var(--muted);font-weight:600}
+.hd b{color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hd span{white-space:nowrap;font-weight:500;font-size:12px}
+.body{display:flex;flex-direction:column;min-height:0;flex:1}
+.hero{margin-top:6px}
+.hero .v{font-size:clamp(24px,13cqw,44px);font-weight:800;letter-spacing:-.03em;line-height:1.1;font-variant-numeric:tabular-nums}
+.hero .v small{font-size:.5em;font-weight:700}
+.hero .r{display:flex;align-items:baseline;gap:6px;margin-top:2px;font-size:14px;min-width:0}
+.hero .r em{font-style:normal;font-weight:800;color:var(--accent);font-size:16px;white-space:nowrap}
+.hero .r span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.hero .d{font-size:12px;font-weight:700;color:var(--good);margin-top:2px}
+ol{list-style:none;margin:10px 0 0;padding:8px 0 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px;min-height:0;overflow:hidden}
+li{display:grid;grid-template-columns:18px 1fr auto auto;gap:8px;align-items:baseline;font-size:13px}
+li .k{font-weight:800;color:var(--accent);text-align:center}
+li .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+li .p{font-weight:800;font-variant-numeric:tabular-nums}
+li .m{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12px}
+.ft{margin-top:auto;padding-top:8px;font-size:11px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+.ft .warn{color:var(--warn);font-weight:600}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.msg{margin:auto;text-align:center;color:var(--muted);font-size:14px;line-height:1.5}
+/* 작은 위젯: 1위만 */
+@container (max-height: 130px){ ol{display:none} .ft{display:none} }
+@container (max-height: 170px){ .ft{display:none} }
+/* 넓은 위젯(허브 화면): 왼쪽 1위, 오른쪽 목록 */
+@container (min-width: 560px) and (min-height: 200px){
+  .body{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:28px;flex:1;min-height:0;align-items:center}
+  .hero .v{font-size:clamp(36px,8cqw,72px)} .hero .r{font-size:18px} .hero .r em{font-size:22px} .hero .d{font-size:15px}
+  ol{margin:0;border-top:0;border-left:1px solid var(--line);padding:0 0 0 24px;gap:14px;justify-content:center;align-self:stretch}
+  li{font-size:16px} li .m{font-size:14px}
+}
+@container (max-height: 120px){ .hero .r span{display:none} .hero .d{display:none} }
+/* 좁은 위젯: 목록의 세후 이자 숨김 */
+@container (max-width: 220px){ .hd span{display:none} }
+@container (max-width: 260px){ li{grid-template-columns:16px 1fr auto} li .m{display:none} }
+</style>
+</head>
+<body>
+<main style="display:contents"><h1 class="sr">금리 위젯</h1><a class="w" id="w" href="./" target="_top" aria-label="금리 비교 전체 화면 열기"><div class="msg">불러오는 중…</div></a></main>
+<script src="core.js"></script>
+<script>
+'use strict';
+const C = window.RateCore, P = new URLSearchParams(location.search), w = document.getElementById('w');
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const store = (() => { try { return window.localStorage; } catch (e) { return { getItem: () => null, setItem: () => {} }; } })();
+if (P.get('bg') === '0') document.body.classList.add('clear');
+if (['light', 'dark'].includes(P.get('theme'))) document.documentElement.dataset.theme = P.get('theme');
+
+/* 본 앱에서 저장한 조건을 쓰고, 주소 옵션이 있으면 그것을 우선 */
+function settings() {
+  const s = C.loadSettings(store);
+  if (['deposit', 'saving'].includes(P.get('kind'))) s.kind = P.get('kind');
+  if (C.TERMS.includes(+P.get('trm'))) s.trm = +P.get('trm');
+  const a = C.parseAmount(P.get('amt')); if (a > 0) s.amt[s.kind] = a;
+  s.favOnly = false; s.q = '';
+  return s;
+}
+async function draw() {
+  let data;
+  try { const r = await fetch('data.json', { cache: 'no-cache' }); if (!r.ok) throw 0; data = await r.json(); }
+  catch (e) { w.innerHTML = '<div class="msg">금리 데이터가 아직 없어요<br><small>눌러서 설정 방법 보기</small></div>'; return; }
+  const s = settings(), o = C.toOptions(s, {}), rows = C.rankProducts(data[s.kind], o);
+  const n = Math.min(5, Math.max(1, +P.get('n') || 3));
+  const head = `${s.kind === 'deposit' ? '예금' : '적금'} ${s.trm}개월 · ${s.kind === 'saving' ? '월 ' : ''}${C.korWon(o.amount)}`;
+  const at = new Date(data.updatedAt), stale = C.isStale(data.updatedAt);
+  if (!rows.length) { w.innerHTML = `<div class="hd"><b>${esc(head)}</b></div><div class="msg">조건에 맞는 상품이 없어요</div>`; return; }
+  const x = rows[0], my = C.myInterest(o, s.myRate), diff = my ? x.res.net - my.net : null;
+  w.setAttribute('aria-label', `${head} 1위 ${x.p.co} ${x.p.name}, 연 ${C.pct(x.rate)}, 세후 이자 ${C.won(x.res.net)}원. 눌러서 전체 보기`);
+  w.innerHTML = `<div class="hd"><b>${esc(head)}</b><span>${s.rate === 'r1' ? '기본금리' : '우대 충족'}</span></div>
+    <div class="body"><div class="hero"><div class="v">${C.won(x.res.net)}<small>원</small></div>
+      <div class="r"><em>${C.pct(x.rate)}</em><span>${esc(x.p.co)} ${esc(x.p.name)}</span></div>
+      ${diff != null && diff > 0 ? `<div class="d">지금 금리보다 +${C.won(diff)}원</div>` : ''}</div>
+    <ol>${rows.slice(1, n).map((y, i) => `<li><span class="k">${i + 2}</span><span class="n">${esc(y.p.co)} ${esc(y.p.name)}</span><span class="p">${C.pct(y.rate)}</span><span class="m">${C.won(y.res.net)}원</span></li>`).join('')}</ol></div>
+    <div class="ft"><span>세후 이자 · 금감원 공시</span><span class="${stale ? 'warn' : ''}">${at.getMonth() + 1}/${at.getDate()} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}${stale ? ' 갱신 지연' : ''}</span></div>`;
+}
+/* 공간에 다 들어가는 줄만 보이게 (잘린 줄 숨김) */
+function fit() {
+  const ol = w.querySelector('ol'); if (!ol) return;
+  const items = [...ol.children]; items.forEach(li => { li.hidden = false; });
+  const bottom = ol.getBoundingClientRect().bottom + 1;
+  items.forEach(li => { if (li.getBoundingClientRect().bottom > bottom) li.hidden = true; });
+}
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+draw().then(fit);
+addEventListener('resize', fit);
+setInterval(() => draw().then(fit), 3 * 3600 * 1000); // 홈 디스플레이에 계속 띄워 둘 때 3시간마다 새로고침
+document.addEventListener('visibilitychange', () => { if (!document.hidden) draw().then(fit); });
+</script>
+</body>
+</html>
