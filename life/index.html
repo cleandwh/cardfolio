@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<!-- 개인 데이터가 밖으로 나가지 않도록 브라우저 차원에서 외부 연결을 막는다 (같은 출처의 앱 파일만 허용, 인라인 스크립트 금지) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="theme-color" content="#f3f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1311" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="라이프 기록">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>라이프 기록</title>
+<link rel="stylesheet" href="app.css">
+<script src="boot.js"></script>
+</head>
+<body>
+<div class="app">
+  <header class="appbar"><h1 id="title">라이프 기록</h1><div class="acts" id="acts"></div></header>
+  <div id="banner"></div>
+  <main id="view" class="view"></main>
+</div>
+<button class="fab" id="fab" data-act="fab" hidden></button>
+<nav class="tabbar" aria-label="주 메뉴"><div class="in" id="tabs"></div></nav>
+<div id="toasts" aria-live="polite" aria-atomic="true"></div>
+<!-- 파일 고르기 입력은 화면이 다시 그려져도 사라지지 않게 여기 고정해 둔다 -->
+<input type="file" id="backup-file" accept=".json,application/json" hidden>
+<input type="file" id="fin-file" accept=".json,application/json" hidden>
+<noscript><p style="padding:24px">이 앱은 자바스크립트가 켜져 있어야 동작해요.</p></noscript>
+<!-- core: 계산·검색(화면 없음) → store: 저장·공통 UI → records: 기록 종류별 목록·폼 → views: 화면 → main: 백업·잠금·시작 -->
+<script src="core.js"></script>
+<script src="store.js"></script>
+<script src="records.js"></script>
+<script src="views.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

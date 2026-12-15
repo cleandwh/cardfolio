@@ -1,0 +1,22 @@
+{
+  "id": "./",
+  "name": "금리 비교",
+  "short_name": "금리",
+  "description": "금감원 공시 기준 예금·적금 세후 이자 비교와 금리 위젯",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f5f2",
+  "theme_color": "#2f5d8a",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "금리 위젯", "short_name": "위젯", "url": "widget.html", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "적금 비교", "short_name": "적금", "url": "./?kind=saving", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ]
+}

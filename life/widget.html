@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="theme-color" content="#f3f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1311" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>라이프 위젯</title>
+<link rel="stylesheet" href="app.css">
+<style>
+/* 라이프 위젯 — "챙길 일"을 한눈에. 홈 화면 바로가기 / 앱 아이콘 길게 누르기 바로가기 / 같은 기기의 iframe 용.
+   주소 옵션: ?n=최대 표시 개수(기본 6, 공간만큼만) &money=0(금액 숨김) &bg=0(투명 배경) &theme=light|dark
+   데이터는 이 기기의 IndexedDB에서 읽기만 한다. 화면 잠금(PIN)이 켜져 있으면 건수만 보여 준다.
+   크기별 배치: 작게(높이 150 이하)=제목+가장 급한 1건 / 보통=목록 / 넓게(폭 560 이상)=왼쪽 요약+오른쪽 목록 */
+html,body{height:100%}
+body{display:flex;overscroll-behavior:none}
+body.clear{background:transparent}
+a.w{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;margin:max(8px,env(safe-area-inset-top,0px)) 8px max(8px,env(safe-area-inset-bottom,0px));padding:14px 16px;border-radius:var(--r-xl);background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-1);color:inherit;text-decoration:none;container-type:size;overflow:hidden}
+.clear a.w{box-shadow:none}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:var(--fs-xs);color:var(--text-2);font-weight:600}
+.top .nm{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+.top .nm i{width:18px;height:18px;border-radius:6px;background:var(--brand);display:grid;place-items:center;color:var(--brand-ink);flex:0 0 auto}
+.top .nm svg{width:12px;height:12px;stroke-width:2.4}
+.top time{font-weight:500;white-space:nowrap}
+.body{display:flex;flex-direction:column;flex:1;min-height:0}
+.head{margin-top:8px}
+.head .big{font-size:clamp(20px,9cqw,34px);font-weight:800;letter-spacing:-.03em;line-height:1.15}
+.head .big b{color:var(--brand)}
+.head .sum{display:flex;gap:14px;margin-top:6px;font-size:var(--fs-xs);color:var(--text-2)}
+.head .sum b{display:block;font-size:var(--fs-md);color:var(--text);font-variant-numeric:tabular-nums}
+ol{list-style:none;margin:10px 0 0;padding:6px 0 0;border-top:1px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+li{display:flex;align-items:center;gap:10px;padding:6px 0;min-width:0}
+li .kic{width:30px;height:30px;border-radius:9px}
+li .kic svg{width:17px;height:17px}
+li .tx{flex:1;min-width:0}
+li .tx b{display:block;font-size:var(--fs-sm);font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+li .tx span{display:block;font-size:11px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rest{margin-top:auto;padding-top:6px;font-size:11px;color:var(--text-3);display:flex;justify-content:space-between;gap:8px}
+.msg{margin:auto;text-align:center;color:var(--text-2);font-size:var(--fs-sm);line-height:1.5}
+.msg b{display:block;color:var(--text);font-size:var(--fs-md);margin-bottom:2px}
+@container (max-height: 120px){ ol li:nth-child(n+2){display:none} ol{border-top:0;margin-top:2px;padding-top:0} .head .sum,.rest{display:none} .head .big{font-size:clamp(17px,8cqw,24px)} }
+@container (max-height: 240px){ .head .sum{display:none} }
+.dd{display:none;font-style:normal;font-weight:700;color:var(--warn)}
+@container (max-width: 220px){ .top time{display:none} li .kic,li .badge{display:none} .dd{display:inline} }
+@container (min-width: 560px) and (min-height: 200px){
+  .body{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:28px;align-items:center}
+  .head .big{font-size:clamp(30px,6cqw,56px)} .head .sum{margin-top:14px;gap:22px;font-size:var(--fs-sm)} .head .sum b{font-size:var(--fs-xl)}
+  ol{border-top:0;border-left:1px solid var(--line);margin:0;padding:0 0 0 24px;align-self:stretch;justify-content:center}
+  li{padding:9px 0} li .tx b{font-size:var(--fs-md)} li .tx span{font-size:var(--fs-sm)}
+  .rest{grid-column:1 / -1}
+}
+</style>
+<script src="boot.js"></script>
+</head>
+<body>
+<a class="w" id="w" href="./" aria-label="라이프 기록 열기">
+  <div class="top"><span class="nm"><i><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.500 4.500L19 7.500"/></svg></i>라이프 기록</span><time id="when"></time></div>
+  <div class="body" id="body"><div class="msg">불러오는 중…</div></div>
+</a>
+<noscript><p style="padding:24px">자바스크립트가 켜져 있어야 동작해요.</p></noscript>
+<script src="core.js"></script>
+<script src="widget.js"></script>
+</body>
+</html>

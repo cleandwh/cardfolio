@@ -12,3 +12,9 @@
 2. 1~2분 후 위 주소 새로고침
 
 수정 대상은 `<script>` 안의 `CATS`(가맹점 사전) · `CARDS`(카드 규칙) · `EVENTS`(이벤트) 세 배열. 나머지 코드는 건드리지 않음.
+
+재무 대시보드: https://cleandwh.github.io/cardfolio/finance/
+
+라이프 기록(경조사·구매 물품·카드·메모): https://cleandwh.github.io/cardfolio/life/ · 위젯: https://cleandwh.github.io/cardfolio/life/widget.html (구성·검증: `life/DESIGN.md` 6장)
+
+예금·적금 금리 비교: https://cleandwh.github.io/cardfolio/rates/ · 위젯: https://cleandwh.github.io/cardfolio/rates/widget.html (설정 방법: `rates/DESIGN.md` 9장)
