@@ -3,13 +3,14 @@
 (function (root) {
   'use strict';
 
-  const TERMS = [6, 12, 24, 36];
+  const TERMS = [1, 3, 6, 12, 24, 36];
   const GROUPS = ['은행', '저축은행'];
+  const termLabel = t => (t >= 12 && t % 12 === 0 ? `${t / 12}년` : `${t}개월`); // 12 → '1년', 6 → '6개월'
   const DENY = { '1': '누구나', '2': '서민전용', '3': '일부 제한' };
   const PROTECT_LIMIT = 100000000; // 예금자보호 한도: 1인당 금융회사별 원금+이자 1억원 (2025-09-01 시행)
   const DEFAULTS = {
     kind: 'deposit', amt: { deposit: 10000000, saving: 500000 }, trm: 12, tax: 0.154,
-    rate: 'r1', sort: 'net', bank: true, sav: true, open: false, online: false, favOnly: false, q: '', myRate: ''
+    rate: 'r1', sort: 'net', bank: true, sav: true, open: false, online: false, favOnly: false, byCo: true, q: '', myRate: ''
   };
 
   /* ---------- 이자 계산 (재무 대시보드 계산기와 같은 공식) ---------- */
@@ -40,9 +41,9 @@
   const productKey = p => `${p.co}|${p.code}`;
   /* 아무나 가입할 수 없는 상품: 공시상 제한(서민전용·일부제한) 또는 이름·가입대상에 나이·자격 조건이 있는 경우.
      "(법인 제외)", "만 19세 이상", "개인 및 개인사업자"처럼 오히려 일반인을 포함하는 문구는 조건으로 보지 않는다 */
-  const RESTRICT = /아이\s?(키움|사랑|적금|통장|미래|꿈|드림)|어린이|자녀|청소년|청년|장병|군인|병사|시니어|어르신|연금\s?수령|다자녀|신혼|임산부|장애|국가유공|기초생활|소상공인|농어민|북한이탈|만\s?\d+\s?세\s?(이하|미만|~|-|부터)|\d+\s?세\s?(이하|미만)|(사업자|법인|외국인)\s?(전용|만)/;
+  const RESTRICT = /아이\s?(키움|사랑|적금|통장|미래|꿈|드림|행복)|어린이|자녀|미성년|청소년|청년|장병|군인|병사|시니어|어르신|연금\s?수령|다자녀|신혼|임산부|출산|장애|국가유공|기초생활|소년소녀|소상공인|농어민|북한이탈|중소기업|중기근로자|무주택|생일|간지|띠에\s?해당|반려|펫|첫\s?거래|첫\s?고객|신규\s?거래\s?고객|장기\s?미거래|만\s?\d+\s?세\s?(이하|미만|~|-|부터)|\d+\s?세\s?(이하|미만)|\d+\s?~\s?\d+\s?세|(사업자|법인|외국인)\s?(전용|만)/;
   function restricted(p) {
-    if (p.deny && p.deny !== '1') return true;
+    if (p.deny === '2') return true; // 서민전용. '일부제한(3)'은 "만 18세 이상 개인"처럼 일반인도 되는 경우가 많아 문구로만 판단
     const member = String(p.member || '').replace(/\([^)]*제외[^)]*\)/g, '');
     const text = `${p.name} ${member}`;
     if (RESTRICT.test(text)) return true;
@@ -50,6 +51,8 @@
     const age = text.match(/(\d+)\s?세\s?이상/);
     return !!(age && +age[1] >= 40); // "만 19세 이상"은 일반 성인, "만 65세 이상"은 조건
   }
+  /* 회전식·변동금리: 일정 기간마다 금리가 다시 정해져 공시 금리가 만기까지 보장되지 않음 */
+  const floating = p => /회전|변동/.test(`${p.name} ${p.mtrt || ''} ${p.etc || ''}`);
   const isOnline = p => /인터넷|스마트폰|모바일|비대면|전화/.test(p.joinWay || '');
   function passFilters(p, o) {
     if (!o.groups.includes(p.grp)) return false;
@@ -76,10 +79,12 @@
     if (best) { best.maxR1 = maxR1; best.maxR2 = maxR2; } // 정렬용: 이 기간 옵션 중 가장 높은 기본·최고 금리
     return best;
   }
+  /* 이자가 같으면: 비대면 가입 가능 → 고정금리 → 우대 조건 없는 상품 순으로 앞에 */
+  const tieBreak = (a, b) => (isOnline(b.p) - isOnline(a.p)) || (floating(a.p) - floating(b.p)) || ((a.op.r2 ?? a.op.r1) - a.op.r1) - ((b.op.r2 ?? b.op.r1) - b.op.r1);
   const SORTS = {
-    net: (a, b) => b.res.net - a.res.net || b.rate - a.rate,
-    r1: (a, b) => (b.maxR1 ?? -1) - (a.maxR1 ?? -1) || b.res.net - a.res.net,
-    r2: (a, b) => (b.maxR2 ?? -1) - (a.maxR2 ?? -1) || b.res.net - a.res.net
+    net: (a, b) => b.res.net - a.res.net || b.rate - a.rate || tieBreak(a, b),
+    r1: (a, b) => (b.maxR1 ?? -1) - (a.maxR1 ?? -1) || b.res.net - a.res.net || tieBreak(a, b),
+    r2: (a, b) => (b.maxR2 ?? -1) - (a.maxR2 ?? -1) || b.res.net - a.res.net || tieBreak(a, b)
   };
   function rankProducts(products, o) {
     const out = [];
@@ -89,6 +94,15 @@
       if (b) out.push({ p, ...b });
     }
     return out.sort(SORTS[o.sort] || SORTS.net);
+  }
+  /* 금융사별 묶기: 정렬된 목록에서 금융사마다 첫(가장 좋은) 상품만 남기고, 나머지는 more에 담음 */
+  function groupByCompany(rows) {
+    const out = [], idx = new Map();
+    for (const x of rows) {
+      if (idx.has(x.p.co)) { out[idx.get(x.p.co)].more.push(x); continue; }
+      idx.set(x.p.co, out.length); out.push({ ...x, more: [] });
+    }
+    return out;
   }
   /* 추천(1위) 계산용 옵션: 목록 정렬·검색·찜과 무관하게 항상 세후 이자순 */
   const pickOptions = o => ({ ...o, sort: 'net', q: '', fav: null });
@@ -160,7 +174,7 @@
 
   /* ---------- 공유 문구 ---------- */
   function shareText(rows, o, asOf) {
-    const head = `[${o.kind === 'deposit' ? '정기예금' : '적금'} ${o.trm}개월 · ${o.kind === 'deposit' ? '' : '월 '}${korWon(o.amount)}] 세후 이자 TOP ${Math.min(3, rows.length)}`;
+    const head = `[${o.kind === 'deposit' ? '정기예금' : '적금'} ${termLabel(o.trm)} · ${o.kind === 'deposit' ? '' : '월 '}${korWon(o.amount)}] 세후 이자 TOP ${Math.min(3, rows.length)}`;
     const body = rows.slice(0, 3).map((x, i) => `${i + 1}. ${x.p.co} ${x.p.name} — ${pct(x.rate)} · 세후 ${won(x.res.net)}원`);
     return [head, ...body, `(${asOf} 금감원 공시 기준, 우대조건 확인 필요)`].join('\n');
   }
@@ -221,7 +235,7 @@
     return {
       kind: s.kind, amount: s.amt[s.kind], trm: s.trm, tax: s.tax, rateKey: s.rate, sort: s.sort,
       groups: GROUPS.filter((g, i) => (i === 0 ? s.bank : s.sav)), open: s.open, online: s.online, q: s.q,
-      fav: s.favOnly ? fav : null
+      fav: s.favOnly ? fav : null, byCo: s.byCo !== false
     };
   }
   /* 공시 기준월: 상품들의 공시 제출월(YYYYMM) 중 가장 많은 값 → '12월 공시' 같은 표기. 없으면 '' */
@@ -235,7 +249,7 @@
   function isStale(updatedAt, now = Date.now()) { return (now - new Date(updatedAt)) / 86400000 > 3; }
 
   const api = {
-    TERMS, GROUPS, DENY, PROTECT_LIMIT, DEFAULTS, grossInterest, afterTax, taxOf, overProtection, productKey, isOnline, restricted,
+    TERMS, GROUPS, termLabel, DENY, PROTECT_LIMIT, DEFAULTS, grossInterest, afterTax, taxOf, overProtection, productKey, isOnline, restricted, floating, groupByCompany,
     rankProducts, pickTop, bestByTerm, termMaxR1, realYield, splitPlan, myInterest, trendSeries, won, korWon, parseAmount, pct, ymd, addMonths, buildIcs,
     shareText, loadSettings, saveSettings, loadFav, saveFav, toOptions, isStale, disclosureMonth, monthLabel
   };

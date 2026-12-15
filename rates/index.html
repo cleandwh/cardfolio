@@ -65,6 +65,7 @@ svg.i{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.9;stro
 .seg button{min-height:var(--tap);border:0;background:none;border-radius:var(--r-pill);font-size:var(--t-md);color:var(--muted);font-weight:600;transition:background .15s var(--ease),color .15s}
 .seg button[aria-checked=true]{background:var(--accent);color:var(--on-accent)}
 .seg.sm button{min-height:40px;font-size:var(--t-sm)}
+#trm button{font-size:var(--t-sm);padding:0 2px}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chips.scroll{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 calc(-1 * var(--s-4));padding:2px var(--s-4)}
 .chips.scroll::-webkit-scrollbar{display:none}
@@ -220,7 +221,7 @@ ol.steps li{margin-top:4px}
       <button role="radio" data-v="all">전체</button><button role="radio" data-v="bank">은행만</button><button role="radio" data-v="sav">저축은행만</button>
     </div>
     <div class="chips scroll" id="filters" aria-label="필터" style="margin-top:var(--s-2)">
-      <button class="chip" data-f="open">누구나 가입</button><button class="chip" data-f="online">비대면 가입</button>
+      <button class="chip" data-f="open">누구나 가입</button><button class="chip" data-f="online">비대면 가입</button><button class="chip" data-f="byCo">금융사별 1위만</button>
       <button class="chip" data-f="favOnly"><svg class="i" viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>찜한 상품</button>
     </div>
     <div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input class="field" id="q" type="search" placeholder="은행·상품명 검색" aria-label="은행·상품명 검색" autocomplete="off"></div>
@@ -260,7 +261,7 @@ const kindWord = () => st.kind === 'deposit' ? '정기예금' : '적금';
 
 /* ---------- 조건 입력 (상태만 바꾸고 요소는 다시 만들지 않음 → 키보드 초점 유지) ---------- */
 function buildStatic() {
-  $('#trm').innerHTML = C.TERMS.map(t => `<button role="radio" data-v="${t}">${t}개월</button>`).join('');
+  $('#trm').innerHTML = C.TERMS.map(t => `<button role="radio" data-v="${t}">${C.termLabel(t)}</button>`).join('');
 }
 function syncForm() {
   setRadios('#kind', st.kind);
@@ -288,9 +289,11 @@ function tagsOf(x, o) {
   const p = x.p;
   return [
     C.restricted(p) ? `<span class="badge warn">가입 조건 있음</span>` : '',
+    C.floating(p) ? '<span class="badge plain">회전·변동금리</span>' : '',
     C.isOnline(p) ? '' : '<span class="badge plain">영업점만</span>',
     x.capped ? `<span class="badge warn">한도 ${C.korWon(p.maxLimit)}까지</span>` : '',
-    x.op.r2 != null && x.op.r2 > (x.op.r1 ?? 0) ? `<span class="badge good">우대 시 ${C.pct(x.op.r2)}</span>` : ''
+    x.op.r2 != null && x.op.r2 > (x.op.r1 ?? 0) ? `<span class="badge good">우대 시 ${C.pct(x.op.r2)}</span>` : '',
+    x.more && x.more.length ? `<span class="badge plain">같은 곳 ${x.more.length}개 더</span>` : ''
   ].join('');
 }
 /* 1만원 이상은 '약 15만원'처럼 반올림 표시 */
@@ -310,13 +313,14 @@ function heroHtml(o) {
   const maturity = C.addMonths(new Date(), o.trm);
   const saving = st.kind === 'saving';
   return `<div class="card hero">
-    <div class="label">${saving ? `${o.trm}개월 동안 모으면 받는 이자` : `${o.trm}개월 맡기면 받는 이자`} (세금 떼고)</div>
+    <div class="label">${saving ? `${C.termLabel(o.trm)} 동안 모으면 받는 이자` : `${C.termLabel(o.trm)} 맡기면 받는 이자`} (세금 떼고)</div>
     <div class="big">${C.won(x.res.net)}<small>원</small></div>
     <div class="rate">연 ${C.pct(x.rate)} · ${esc(typeWord(x.op))}${st.rate === 'r2' ? ' · 우대 충족 시' : ''}</div>
     ${diff != null ? `<div class="delta ${diff >= 0 ? 'up' : 'down'}">지금 금리(${esc(st.myRate)}%)보다 ${diff >= 0 ? '+' : '−'}${C.won(Math.abs(diff))}원</div>` : ''}
     <div class="name">${esc(x.p.co)} <span>${esc(x.p.name)}</span></div>
     <div class="meta">${maturity.getFullYear()}년 ${maturity.getMonth() + 1}월 ${maturity.getDate()}일 만기 · 받는 돈 ${C.won(x.res.payout)}원</div>
     <div class="tags">${tagsOf(x, o)}</div>
+    ${C.floating(x.p) ? `<div class="note">회전식·변동금리 상품이에요. 일정 기간마다 금리가 다시 정해져서 만기까지 연 ${C.pct(x.rate)}가 보장되지는 않아요.</div>` : ''}
     ${saving ? `<div class="note">넣은 돈 <b>${C.korWon(x.res.principal)}</b> → 이자 <b>${C.won(x.res.net)}원</b>. 적금은 매달 넣은 돈에 남은 기간만큼만 이자가 붙어서, 넣은 돈 전체로 보면 실제 수익률은 <b>연 약 ${C.realYield(x.res, o.trm).toFixed(1)}%</b>예요.</div>` : ''}
     ${C.overProtection(x.res) ? splitHtml(o, x) : ''}
     ${pick.skipped ? `<div class="note">가입 조건이 있거나 한도를 넘는 상품 ${pick.skipped}개는 건너뛰었어요. <button class="btn ghost" data-act="show-all" style="min-height:32px;padding:0 4px">목록에서 보기</button></div>` : ''}
@@ -342,15 +346,15 @@ function termsHtml(o) {
   const max = Math.max(...vals), lo = Math.max(0, Math.min(...vals) - 0.3);
   return best.map(b => {
     const on = b.trm === st.trm, w = b.top ? Math.max(6, Math.round((b.top.rate - lo) / Math.max(0.01, max - lo) * 100)) : 0;
-    return `<button class="term" role="radio" data-trm="${b.trm}" aria-checked="${on}" tabindex="${on ? 0 : -1}" aria-label="${b.trm}개월, ${b.top ? `최고 연 ${C.pct(b.top.rate)}, 받는 이자 ${C.won(b.top.res.net)}원` : '상품 없음'}">
-      <span class="t">${b.trm}개월${b.top && b.top.rate === max ? '<small>금리 최고</small>' : ''}</span><span class="bar"><i style="width:${w}%"></i></span>
+    return `<button class="term" role="radio" data-trm="${b.trm}" aria-checked="${on}" tabindex="${on ? 0 : -1}" aria-label="${C.termLabel(b.trm)}, ${b.top ? `최고 연 ${C.pct(b.top.rate)}, 받는 이자 ${C.won(b.top.res.net)}원` : '상품 없음'}">
+      <span class="t">${C.termLabel(b.trm)}${b.top && b.top.rate === max ? '<small>금리 최고</small>' : ''}</span><span class="bar"><i style="width:${w}%"></i></span>
       <span class="v">${b.top ? `<b>${C.pct(b.top.rate)}</b><span>${approxMan(b.top.res.net)}</span>` : '<span>없음</span>'}</span></button>`;
   }).join('');
 }
 
 /* ---------- 금리 추이 ---------- */
 function trendHtml() {
-  $('#trend-title').textContent = `${kindWord()} ${st.trm}개월 최고 기본금리 추이`;
+  $('#trend-title').textContent = `${kindWord()} ${C.termLabel(st.trm)} 최고 기본금리 추이`;
   const a = C.trendSeries(hist, st.kind, '은행', st.trm), b = C.trendSeries(hist, st.kind, '저축은행', st.trm);
   const n = Math.max(a.length, b.length);
   if (n < 2) return `<div class="muted" style="font-size:var(--t-sm);margin-top:6px">매일 아침 기록이 쌓이면 여기에 그래프가 나타나요.${n === 1 ? ` 오늘 최고: 은행 ${C.pct(a[0]?.v)} · 저축은행 ${C.pct(b[0]?.v)}` : ''}</div>`;
@@ -387,6 +391,7 @@ function rowHtml(x, i, o) {
     <div class="detail" id="d-${i}"${isOpen ? '' : ' hidden'}>
       ${p.month ? `<div class="kv"><span>공시 기준</span><span>${esc(C.monthLabel(p.month))} 금감원 공시</span></div>` : ''}
       <div class="kv"><span>기본 / 우대 포함 최고</span><span>연 ${C.pct(op.r1)} / ${C.pct(op.r2 ?? op.r1)}</span></div>
+      ${C.floating(p) ? '<div class="kv"><span>금리 방식</span><span>회전식·변동금리: 일정 기간마다 금리가 다시 정해져, 지금 금리가 만기까지 보장되지 않아요</span></div>' : ''}
       <div class="kv"><span>세전 이자 · 세금</span><span>${C.won(x.res.gross)}원 · ${C.won(x.res.tax)}원</span></div>
       <div class="kv"><span>만기에 받는 돈</span><span>${C.won(x.res.payout)}원</span></div>
       ${x.capped ? `<div class="kv"><span>가입 한도</span><span style="color:var(--warn)">${C.korWon(p.maxLimit)}까지만 가입돼서 그 금액으로 계산했어요</span></div>` : p.maxLimit ? `<div class="kv"><span>가입 한도</span><span>${C.korWon(p.maxLimit)}</span></div>` : ''}
@@ -396,6 +401,7 @@ function rowHtml(x, i, o) {
       ${p.mtrt ? `<div class="kv"><span>만기 후 이자</span><span>${esc(p.mtrt)}</span></div>` : ''}
       ${p.etc ? `<div class="kv"><span>참고</span><span>${esc(p.etc)}</span></div>` : ''}
       ${C.overProtection(x.res) ? '<div class="kv"><span>예금자보호</span><span style="color:var(--warn)">원금+이자가 1억원을 넘어요. 넘는 금액은 보호되지 않아요.</span></div>' : ''}
+      ${x.more && x.more.length ? `<div class="kv"><span>같은 금융사 다른 상품</span><span>${x.more.slice(0, 5).map(y => `${esc(y.p.name)} · 연 ${C.pct(y.rate)} · ${C.won(y.res.net)}원`).join('\n')}${x.more.length > 5 ? `\n외 ${x.more.length - 5}개` : ''}</span></div>` : ''}
       <div class="acts">${goLinks(p, true)}<button class="btn" data-act="ics">${ICON_CAL}만기 알림</button></div>
     </div></article>`;
 }
@@ -407,11 +413,12 @@ function render() {
   if (!data) return;
   syncForm();
   const o = opts();
-  rows = C.rankProducts(data[st.kind], o);
+  const ranked = C.rankProducts(data[st.kind], o);
+  rows = o.byCo ? C.groupByCompany(ranked) : ranked;
   $('#hero').innerHTML = heroHtml(o);
   $('#terms').innerHTML = termsHtml(o);
   $('#trend').innerHTML = trendHtml();
-  $('#count').textContent = `${kindWord()} ${rows.length}개`;
+  $('#count').textContent = o.byCo ? `금융사 ${rows.length}곳 · 상품 ${ranked.length}개` : `${kindWord()} ${rows.length}개`;
   $('#hint').textContent = ({ net: '세금 뗀 이자가 많은 순이에요. 월복리·한도·우대 조건에 따라 금리가 낮아도 위에 올 수 있어요.', r1: '조건 없이 받는 기본금리가 높은 순이에요.', r2: '우대 조건을 모두 채웠을 때 금리가 높은 순이에요.' })[st.sort];
   if (!rows.length) { $('#list').innerHTML = emptyHtml(); $('#morelist').hidden = true; return; }
   $('#list').innerHTML = rows.slice(0, shown).map((x, i) => rowHtml(x, i, o)).join('');
@@ -429,7 +436,7 @@ function renderKeepFocus() {
 const findRow = k => rows.find(x => C.productKey(x.p) === k) || (data && C.rankProducts(data[st.kind], { ...opts(), groups: C.GROUPS, open: false, online: false, q: '', fav: null }).find(x => C.productKey(x.p) === k));
 function downloadIcs(x) {
   const date = C.addMonths(new Date(), st.trm);
-  const text = C.buildIcs({ title: `[만기] ${x.p.co} ${x.p.name}`, date, note: `${st.trm}개월 · 연 ${C.pct(x.rate)} · 예상 세후 이자 ${C.won(x.res.net)}원 · 만기 수령 ${C.won(x.res.payout)}원 (오늘 가입 기준 날짜예요. 실제 가입일에 맞춰 확인하세요)` });
+  const text = C.buildIcs({ title: `[만기] ${x.p.co} ${x.p.name}`, date, note: `${C.termLabel(st.trm)} · 연 ${C.pct(x.rate)} · 예상 세후 이자 ${C.won(x.res.net)}원 · 만기 수령 ${C.won(x.res.payout)}원 (오늘 가입 기준 날짜예요. 실제 가입일에 맞춰 확인하세요)` });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' }));
   a.download = `만기알림-${C.ymd(date)}.ics`; document.body.appendChild(a); a.click(); a.remove();
@@ -540,7 +547,7 @@ async function load() {
   try { hist = await getJson('history.json'); } catch (e) { hist = null; }
   const at = new Date(data.updatedAt);
   const dm = C.disclosureMonth(data);
-  $('#asof').textContent = `${dm ? '금감원 ' + dm.label.replace(/^\d+년 /, '') + ' · ' : ''}${at.getMonth() + 1}월 ${at.getDate()}일 수집 · 상품 ${data.deposit.length + data.saving.length}개`;
+  $('#asof').textContent = `${dm ? '금감원 ' + dm.label.replace(/^\d+년 /, '') + ' · ' : ''}${at.getMonth() + 1}월 ${at.getDate()}일 수집`;
   $('#asof').title = '금융사가 금감원에 제출한 공시 자료라 실시간 금리와 다를 수 있어요';
   if (fromCache) $('#notice').innerHTML = `<div class="banner">인터넷에 연결되지 않아 마지막으로 받은 금리(${at.getMonth() + 1}월 ${at.getDate()}일)를 보여드려요.</div>`;
   else if (C.isStale(data.updatedAt)) $('#notice').innerHTML = `<div class="banner">금리 정보가 ${Math.floor((Date.now() - at) / 86400000)}일 전 것이에요. ${navigator.onLine ? '자동 수집이 멈췄을 수 있어요.' : '오프라인이라 마지막으로 받은 금리를 보여드려요.'}</div>`;

@@ -94,9 +94,9 @@ async function draw() {
   catch (e) { failed = true; }
   if (!data || !Array.isArray(data.deposit)) { w.innerHTML = `<div class="msg">${failed ? '금리 정보를 불러오지 못했어요' : '불러오는 중…'}<br><small>눌러서 다시 열기</small></div>`; return; }
   const s = settings(), o = C.toOptions(s, {}), pick = C.pickTop(data[s.kind], o), x = pick.top;
-  const rows = C.rankProducts(data[s.kind], { ...o, sort: 'net', open: true }).filter(y => !y.capped && y !== x && C.productKey(y.p) !== (x && C.productKey(x.p)));
+  const rows = C.groupByCompany(C.rankProducts(data[s.kind], { ...o, sort: 'net', open: true }).filter(y => !y.capped)).filter(y => !x || y.p.co !== x.p.co); // 금융사마다 1개, 1위 금융사 제외
   const n = Math.min(10, Math.max(1, +P.get('n') || 8));
-  const head = `${s.kind === 'deposit' ? '예금' : '적금'} ${s.trm}개월`, amt = `${s.kind === 'saving' ? '월 ' : ''}${C.korWon(o.amount)}`;
+  const head = `${s.kind === 'deposit' ? '예금' : '적금'} ${C.termLabel(s.trm)}`, amt = `${s.kind === 'saving' ? '월 ' : ''}${C.korWon(o.amount)}`;
   const at = new Date(data.updatedAt), stale = failed || C.isStale(data.updatedAt);
   if (!x) { w.innerHTML = `<div class="hd"><b>${esc(head)} · ${esc(amt)}</b></div><div class="msg">조건에 맞는 상품이 없어요</div>`; return; }
   const my = C.myInterest({ ...o, amount: x.res.principal / (s.kind === 'saving' ? s.trm : 1) }, s.myRate), diff = my ? x.res.net - my.net : null;

@@ -78,7 +78,18 @@ ok('나눠 맡기기: 소액 한도 상품만 막혀도 그 금융사의 다른 
 ok('나눠 맡기기: 10만원 단위·자투리 따로·금융사별 보호 한도 지킴', sp3 && sp3.plan.every(y => y.amount % 1e5 === 0) && sp3.dust === 12345 && sp3.left === 0 && ['X', 'Y', 'Z'].every(co => sp3.plan.filter(y => y.p.co === co).reduce((a, y) => a + y.res.principal + y.res.gross, 0) <= 1e8), sp3 && [sp3.dust, sp3.left]);
 ok('나눠 맡기기: 1억 이하·적금은 해당 없음', C.splitPlan(S2, { ...base, amount: 5e7 }) === null && C.splitPlan(S2, { ...base, kind: 'saving', amount: 15e7 }) === null);
 const bt = C.bestByTerm(P, base);
-ok('기간별 1위: 6개월 C(9%), 24개월 없음', bt[0].top.p.co === 'C은행' && bt[2].top === null, bt.map(b => b.top && b.top.p.co));
+const btOf = m => bt.find(b => b.trm === m);
+ok('기간별 1위: 6개월 C(9%), 24개월 없음, 1·3개월 포함', btOf(6).top.p.co === 'C은행' && btOf(24).top === null && bt.map(b => b.trm).join() === '1,3,6,12,24,36', bt.map(b => [b.trm, b.top && b.top.p.co]));
+ok('실데이터 유형: 생일·반려동물·첫거래·무주택·중소기업·간지는 조건 있음', ['적금 가입월과 주민등록상 생일 기준월이 일치하는 고객', '반려동물을 키우는 지점방문고객(개인)', '실명의 개인중 첫거래 또는 장기미거래 고객', '19세 이상 무주택 개인', '중소기업에서 근무하는 실명의 개인', '가입연도 12간지띠에 해당되는 고객', '19~39세'].every(m => C.restricted({ name: '적금', member: m, deny: '1' })));
+ok('일부제한(3)이라도 일반 성인·직장인이면 조건 없음', !C.restricted({ name: 'NH직장인월복리적금', member: '만18세이상 개인', deny: '3' }) && !C.restricted({ name: '직장인YES 정기적금', member: '개인 (직장인)', deny: '3' }) && !C.restricted({ name: '잔돈적금', member: '제한없음', deny: '3' }) && C.restricted({ name: '희망 정기적금', member: '기초생활수급자', deny: '2' }));
+ok('회전·변동금리 판별', C.floating({ name: 'e-회전정기예금' }) && C.floating({ name: 'OK e-안심앱플러스정기예금6 (변동금리)' }) && !C.floating({ name: 'e-정기예금', mtrt: '만기 후 1개월 50%' }));
+const T = [
+  { grp: '저축은행', co: 'C', code: 'c1', name: '정기예금_본점', deny: '1', joinWay: '영업점', opts: [{ trm: 12, type: '단리', r1: 4.3, r2: 4.3 }] },
+  { grp: '저축은행', co: 'O', code: 'o1', name: '회전정기예금', deny: '1', joinWay: '스마트폰', opts: [{ trm: 12, type: '단리', r1: 4.3, r2: 4.3 }] },
+  { grp: '저축은행', co: 'C', code: 'c2', name: 'E-정기예금', deny: '1', joinWay: '인터넷,스마트폰', opts: [{ trm: 12, type: '단리', r1: 4.3, r2: 4.3 }] }];
+ok('이자가 같으면 비대면·고정금리 상품이 앞', C.rankProducts(T, base).map(x => x.p.code).join() === 'c2,o1,c1' && C.pickTop(T, base).top.p.code === 'c2', C.rankProducts(T, base).map(x => x.p.code));
+const g = C.groupByCompany([{ p: { co: 'A' } }, { p: { co: 'B' } }, { p: { co: 'A' } }, { p: { co: 'A' } }]);
+ok('금융사별 묶기: 첫 상품만 남고 나머지는 more', g.length === 2 && g[0].more.length === 2 && g[1].more.length === 0);
 ok('내 금리 비교', C.myInterest(base, '2.5').net === 211500 && C.myInterest(base, '') === null);
 
 console.log('포맷·기타');
@@ -97,8 +108,9 @@ mem.setItem('rates.v1', '{깨진 JSON');
 ok('깨진 저장값에도 동작', C.loadSettings(mem).kind === 'deposit');
 ok('갱신 지연 판정(3일 초과)', C.isStale(new Date(Date.now() - 4 * 864e5).toISOString()) && !C.isStale(new Date().toISOString()));
 ok('추이 시리즈', C.trendSeries({ days: [{ d: '2026-12-06', deposit: { 은행: { 12: { r1: 3 } } } }, { d: '2026-12-07', deposit: { 은행: { 12: { r1: 3.1 } } } }] }, 'deposit', '은행', 12).map(x => x.v).join() === '3,3.1');
+ok('기간 표기: 12→1년, 6→6개월', C.termLabel(12) === '1년' && C.termLabel(36) === '3년' && C.termLabel(6) === '6개월' && C.termLabel(1) === '1개월');
 ok('공시 기준월: 가장 많은 제출월', (d => d.ym === '202612' && d.label === '2026년 12월 공시')(C.disclosureMonth({ deposit: [{ month: '202612' }, { month: '202612' }, { month: '202611' }], saving: [] })) && C.disclosureMonth({ deposit: [], saving: [] }) === null && C.monthLabel('202601') === '2026년 1월' && C.monthLabel('') === '');
-ok('공유 문구', C.shareText(C.rankProducts(P, base), base, '12월 7일').startsWith('[정기예금 12개월 · 1,000만원] 세후 이자 TOP 2'));
+ok('공유 문구', C.shareText(C.rankProducts(P, base), base, '12월 7일').startsWith('[정기예금 1년 · 1,000만원] 세후 이자 TOP 2'));
 
 /* ---------- 수집 스크립트: 가짜 API ---------- */
 console.log('수집 스크립트 (가짜 API)');

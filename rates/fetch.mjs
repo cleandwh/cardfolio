@@ -38,6 +38,7 @@ async function getPage(kind, grp, page) {
 }
 
 const s = v => (v == null ? '' : String(v).trim());
+const s1 = v => s(v).replace(/\s+/g, ' '); // 한 줄로 (상품명·회사명에 줄바꿈이 섞여 오는 경우)
 const n = v => (v === null || v === undefined || v === '' || isNaN(+v) ? null : +v);
 
 async function collect(kind, grp) {
@@ -54,7 +55,7 @@ async function collect(kind, grp) {
   const byKey = new Map();
   for (const b of base) {
     byKey.set(`${b.fin_co_no}|${b.fin_prdt_cd}`, {
-      grp: GROUPS[grp], coNo: s(b.fin_co_no), co: s(b.kor_co_nm), name: s(b.fin_prdt_nm), code: s(b.fin_prdt_cd),
+      grp: GROUPS[grp], coNo: s(b.fin_co_no), co: s1(b.kor_co_nm), name: s1(b.fin_prdt_nm), code: s(b.fin_prdt_cd),
       joinWay: s(b.join_way), deny: s(b.join_deny), member: s(b.join_member), spcl: s(b.spcl_cnd),
       mtrt: s(b.mtrt_int), etc: s(b.etc_note), maxLimit: n(b.max_limit), month: s(b.dcls_month), opts: []
     });
