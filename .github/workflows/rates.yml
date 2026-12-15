@@ -4,10 +4,12 @@ on:
   schedule:
     - cron: '17 22 * * *'   # 매일 07:17 (한국시간)
   workflow_dispatch:        # Actions 탭에서 수동 실행
+  pull_request:             # PR에서: 테스트 + 실제 API 시험 수집만 (커밋 안 함, 결과는 요약·첨부 파일로)
+    paths: ['rates/**', '.github/workflows/rates.yml']
 permissions:
   contents: write
 concurrency:
-  group: rates
+  group: rates-${{ github.event_name }}
   cancel-in-progress: false
 jobs:
   fetch:
@@ -24,7 +26,17 @@ jobs:
         env:
           FSS_API_KEY: ${{ secrets.FSS_API_KEY }}
         run: node rates/fetch.mjs
+      - name: 시험 수집 결과 첨부 (PR)
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rates-data
+          path: |
+            rates/data.json
+            rates/history.json
+          retention-days: 7
       - name: 변경 시 커밋
+        if: github.event_name != 'pull_request'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898743+github-actions[bot]@users.noreply.github.com"
