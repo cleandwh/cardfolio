@@ -97,6 +97,7 @@ mem.setItem('rates.v1', '{깨진 JSON');
 ok('깨진 저장값에도 동작', C.loadSettings(mem).kind === 'deposit');
 ok('갱신 지연 판정(3일 초과)', C.isStale(new Date(Date.now() - 4 * 864e5).toISOString()) && !C.isStale(new Date().toISOString()));
 ok('추이 시리즈', C.trendSeries({ days: [{ d: '2026-12-06', deposit: { 은행: { 12: { r1: 3 } } } }, { d: '2026-12-07', deposit: { 은행: { 12: { r1: 3.1 } } } }] }, 'deposit', '은행', 12).map(x => x.v).join() === '3,3.1');
+ok('공시 기준월: 가장 많은 제출월', (d => d.ym === '202612' && d.label === '2026년 12월 공시')(C.disclosureMonth({ deposit: [{ month: '202612' }, { month: '202612' }, { month: '202611' }], saving: [] })) && C.disclosureMonth({ deposit: [], saving: [] }) === null && C.monthLabel('202601') === '2026년 1월' && C.monthLabel('') === '');
 ok('공유 문구', C.shareText(C.rankProducts(P, base), base, '12월 7일').startsWith('[정기예금 12개월 · 1,000만원] 세후 이자 TOP 2'));
 
 /* ---------- 수집 스크립트: 가짜 API ---------- */

@@ -106,7 +106,7 @@ async function draw() {
       <div class="r"><em>${C.pct(x.rate)}</em><span><b class="co">${esc(x.p.co)}</b><span class="pnm"> ${esc(x.p.name)}</span></span></div>
       ${diff != null && diff > 0 ? `<div class="d">지금 금리보다 +${C.won(diff)}원</div>` : ''}</div>
     <ol aria-label="다른 상품">${rows.slice(0, n - 1).map((y, i) => `<li><span class="k">${i + 2}</span><span class="n">${esc(y.p.co)} ${esc(y.p.name)}</span><span class="p">${C.pct(y.rate)}</span><span class="m">${C.won(y.res.net)}원</span></li>`).join('')}</ol></div>
-    <div class="ft"><span class="src">누구나 가입 · 금감원 공시</span><span class="${stale ? 'warn' : ''}">${at.getMonth() + 1}/${at.getDate()} 기준${stale ? (failed ? ' · 연결 안 됨' : ' · 갱신 지연') : ''}</span></div>`;
+    <div class="ft"><span class="src">누구나 가입 · 금감원 ${(C.disclosureMonth(data) || { label: '' }).label.replace(/^\d+년 /, '')}</span><span class="${stale ? 'warn' : ''}">${at.getMonth() + 1}/${at.getDate()} 수집${stale ? (failed ? ' · 연결 안 됨' : ' · 갱신 지연') : ''}</span></div>`;
 }
 /* 공간에 다 들어가는 줄만 보이게 (잘린 줄 숨김) */
 function fit() {

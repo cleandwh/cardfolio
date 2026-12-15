@@ -224,12 +224,20 @@
       fav: s.favOnly ? fav : null
     };
   }
+  /* 공시 기준월: 상품들의 공시 제출월(YYYYMM) 중 가장 많은 값 → '12월 공시' 같은 표기. 없으면 '' */
+  function disclosureMonth(data) {
+    const cnt = {};
+    for (const k of ['deposit', 'saving']) for (const p of (data && data[k]) || []) if (/^\d{6}$/.test(p.month || '')) cnt[p.month] = (cnt[p.month] || 0) + 1;
+    const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || b.localeCompare(a))[0];
+    return top ? { ym: top, label: `${+top.slice(0, 4)}년 ${+top.slice(4)}월 공시` } : null;
+  }
+  const monthLabel = ym => (/^\d{6}$/.test(ym || '') ? `${+ym.slice(0, 4)}년 ${+ym.slice(4)}월` : '');
   function isStale(updatedAt, now = Date.now()) { return (now - new Date(updatedAt)) / 86400000 > 3; }
 
   const api = {
     TERMS, GROUPS, DENY, PROTECT_LIMIT, DEFAULTS, grossInterest, afterTax, taxOf, overProtection, productKey, isOnline, restricted,
     rankProducts, pickTop, bestByTerm, termMaxR1, realYield, splitPlan, myInterest, trendSeries, won, korWon, parseAmount, pct, ymd, addMonths, buildIcs,
-    shareText, loadSettings, saveSettings, loadFav, saveFav, toOptions, isStale
+    shareText, loadSettings, saveSettings, loadFav, saveFav, toOptions, isStale, disclosureMonth, monthLabel
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RateCore = api;
 })(typeof self !== 'undefined' ? self : this);

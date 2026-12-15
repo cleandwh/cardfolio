@@ -385,6 +385,7 @@ function rowHtml(x, i, o) {
       <button class="star-btn" data-act="fav" aria-pressed="${isFav}" aria-label="${esc(p.co)} ${esc(p.name)} 찜${isFav ? ' 해제' : '하기'}">${ICON_STAR}</button>
     </div>
     <div class="detail" id="d-${i}"${isOpen ? '' : ' hidden'}>
+      ${p.month ? `<div class="kv"><span>공시 기준</span><span>${esc(C.monthLabel(p.month))} 금감원 공시</span></div>` : ''}
       <div class="kv"><span>기본 / 우대 포함 최고</span><span>연 ${C.pct(op.r1)} / ${C.pct(op.r2 ?? op.r1)}</span></div>
       <div class="kv"><span>세전 이자 · 세금</span><span>${C.won(x.res.gross)}원 · ${C.won(x.res.tax)}원</span></div>
       <div class="kv"><span>만기에 받는 돈</span><span>${C.won(x.res.payout)}원</span></div>
@@ -538,7 +539,9 @@ async function load() {
   catch (e) { showProblem(e.status === 404 ? 'setup' : (e.offline || !navigator.onLine) ? 'offline' : 'error'); return; }
   try { hist = await getJson('history.json'); } catch (e) { hist = null; }
   const at = new Date(data.updatedAt);
-  $('#asof').textContent = `${at.getMonth() + 1}월 ${at.getDate()}일 ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')} 기준 · 상품 ${data.deposit.length + data.saving.length}개`;
+  const dm = C.disclosureMonth(data);
+  $('#asof').textContent = `${dm ? '금감원 ' + dm.label.replace(/^\d+년 /, '') + ' · ' : ''}${at.getMonth() + 1}월 ${at.getDate()}일 수집 · 상품 ${data.deposit.length + data.saving.length}개`;
+  $('#asof').title = '금융사가 금감원에 제출한 공시 자료라 실시간 금리와 다를 수 있어요';
   if (fromCache) $('#notice').innerHTML = `<div class="banner">인터넷에 연결되지 않아 마지막으로 받은 금리(${at.getMonth() + 1}월 ${at.getDate()}일)를 보여드려요.</div>`;
   else if (C.isStale(data.updatedAt)) $('#notice').innerHTML = `<div class="banner">금리 정보가 ${Math.floor((Date.now() - at) / 86400000)}일 전 것이에요. ${navigator.onLine ? '자동 수집이 멈췄을 수 있어요.' : '오프라인이라 마지막으로 받은 금리를 보여드려요.'}</div>`;
   render();
